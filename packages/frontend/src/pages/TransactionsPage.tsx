@@ -9,12 +9,13 @@ import { formatCurrency, formatDateTime } from '../lib/currency.js';
 export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const committedSearch = searchParams.get('search') ?? '';
-  const [search, setSearch] = useState(committedSearch);
+
+  const [search, setSearch]           = useState(committedSearch);
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
-  const [meta, setMeta] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [meta, setMeta]               = useState({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState<string | null>(null);
+  const [page, setPage]               = useState(1);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,29 +40,57 @@ export function TransactionsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Transactions</h2>
+    <div className="space-y-5">
+
+      {/* ── Page header ── */}
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Transactions</h1>
+        </div>
       </div>
 
-      <form className="flex flex-col gap-2 sm:flex-row sm:max-w-xl" onSubmit={submitSearch} role="search">
+      {/* ── Search bar ── */}
+      <form className="flex flex-col gap-2 sm:flex-row sm:max-w-md" onSubmit={submitSearch} role="search">
         <label className="sr-only" htmlFor="transactions-search">Search transactions</label>
-        <input id="transactions-search" className="input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order reference, payment status, or ID…" maxLength={100} />
-        <button className="btn-secondary" type="submit">Search transactions</button>
+        <div className="relative flex-1">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path strokeLinecap="round" d="m16 16 4 4" />
+          </svg>
+          <input
+            id="transactions-search"
+            className="input pl-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search order reference, payment status, or ID…"
+            maxLength={100}
+          />
+        </div>
+        <button type="submit" className="btn-secondary shrink-0">Search</button>
       </form>
 
-      {error && (
-        <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300" role="alert">
-          {error}
-        </div>
-      )}
+      {/* ── Error ── */}
+      {error && <div className="alert-error" role="alert">{error}</div>}
 
+      {/* ── Loading ── */}
       {loading && <LoadingSpinner label="Loading transactions…" />}
 
+      {/* ── Empty state ── */}
       {!loading && transactions.length === 0 && (
         <EmptyState
           title={committedSearch ? 'No matching transactions' : 'No transactions yet'}
-          description={committedSearch ? `No transactions matched “${committedSearch}”. Try another search.` : 'Payment records will appear here after customers complete QR checkout flows.'}
+          description={
+            committedSearch
+              ? `No transactions matched "${committedSearch}". Try another search.`
+              : 'Payment records will appear here after customers complete QR checkout flows.'
+          }
           icon={
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="h-10 w-10 text-slate-300 dark:text-slate-600">
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
@@ -70,38 +99,41 @@ export function TransactionsPage() {
         />
       )}
 
+      {/* ── Transactions table ── */}
       {!loading && transactions.length > 0 && (
-        <div className="card p-0 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border dark:border-slate-700 bg-surface-subtle dark:bg-slate-900/50">
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Order ref</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Payment status</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Amount</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Created</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Paid at</th>
+        <div className="table-wrapper">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Order ref</th>
+                <th>Payment status</th>
+                <th className="text-right">Amount</th>
+                <th>Created</th>
+                <th>Paid at</th>
+              </tr>
+            </thead>
+            <tbody>
+              {transactions.map((t) => (
+                <tr key={t.id}>
+                  <td className="font-mono text-xs">{t.order_reference}</td>
+                  <td>
+                    <StatusBadge status={t.status as Parameters<typeof StatusBadge>[0]['status']} />
+                  </td>
+                  <td className="text-right font-medium text-slate-900 dark:text-slate-100">
+                    {formatCurrency(t.amount_cents, t.currency)}
+                  </td>
+                  <td className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
+                    {formatDateTime(t.created_at)}
+                  </td>
+                  <td className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
+                    {t.paid_at
+                      ? formatDateTime(t.paid_at)
+                      : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border dark:divide-slate-700">
-                {transactions.map((t) => (
-                  <tr key={t.id} className="hover:bg-surface-subtle dark:hover:bg-slate-700/40 transition-colors">
-                    <td className="px-6 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">{t.order_reference}</td>
-                    <td className="px-6 py-3">
-                      <StatusBadge status={t.status as Parameters<typeof StatusBadge>[0]['status']} />
-                    </td>
-                    <td className="px-6 py-3 text-right font-medium text-slate-900 dark:text-slate-100">
-                      {formatCurrency(t.amount_cents, t.currency)}
-                    </td>
-                    <td className="px-6 py-3 text-slate-500 dark:text-slate-400 text-xs">{formatDateTime(t.created_at)}</td>
-                    <td className="px-6 py-3 text-slate-500 dark:text-slate-400 text-xs">
-                      {t.paid_at ? formatDateTime(t.paid_at) : <span className="text-slate-300 dark:text-slate-600">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
           <div className="px-6">
             <Pagination
               page={meta.page}

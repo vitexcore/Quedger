@@ -2,9 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../lib/auth.tsx';
 import { api } from '../lib/api.js';
-import { APP_NAME } from '@quedger/shared';
 import { PasswordInput } from '../components/ui/PasswordInput.tsx';
 import { ThemeToggle } from '../components/ui/ThemeToggle.tsx';
+import { Logo } from '../components/ui/Logo.tsx';
 
 export function RegisterPage() {
   const { register, loading, error, clearError } = useAuth();
@@ -95,13 +95,8 @@ export function RegisterPage() {
       </div>
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-600">
-            <svg viewBox="0 0 24 24" fill="white" className="h-7 w-7" aria-hidden="true">
-              <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{APP_NAME}</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Create your merchant account</p>
+          <Logo variant="wordmark" className="mx-auto h-12 w-auto" />
+          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">Create your merchant account</p>
         </div>
 
         <div className="card">

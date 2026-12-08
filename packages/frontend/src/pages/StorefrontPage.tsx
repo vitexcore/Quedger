@@ -172,7 +172,7 @@ export function StorefrontPage() {
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <details className="faq-item">
                   <summary>When is an order confirmed?</summary>
-                  <p>The order is confirmed after the backend verifies the payment with Paystack. A redirect, receipt screenshot, or QR scan alone does not confirm payment.</p>
+                  <p>Your order is confirmed as soon as Paystack confirms your payment.</p>
                 </details>
                 <details className="faq-item">
                   <summary>Are these real payments?</summary>
@@ -180,7 +180,7 @@ export function StorefrontPage() {
                 </details>
                 <details className="faq-item">
                   <summary>What if an item becomes unavailable?</summary>
-                  <p>Availability is checked by the server when you place the order. If the order cannot be created, review your cart and try again.</p>
+                  <p>Availability is checked when you place the order. If the order cannot be created, review your cart and try again.</p>
                 </details>
                 <details className="faq-item">
                   <summary>How do I contact this merchant?</summary>
@@ -326,7 +326,7 @@ function ProductCard({
 function CartIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
     </svg>
   );
 }

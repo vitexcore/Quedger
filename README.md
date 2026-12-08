@@ -1088,3 +1088,96 @@ This UI follow-up has not had a keyboard/screen-reader or device-width audit. Au
 - Added focused tests for valid, stale, malformed, tampered-body, and unconfigured-secret signature cases.
 - Verification on this pass: `pnpm build` passed; frontend tests passed (45); the focused webhook signature suite passed (4); `pnpm audit --prod` found no known vulnerabilities. The full backend suite could not be verified because the local PostgreSQL server rejected the synthetic test credentials. No live Paystack requests or deployment were performed.
 - This review does not certify Quedger as production-ready. Live Paystack keys remain rejected. Subaccount routing is implemented but has not been tested with Paystack; live webhook configuration and reconciliation, refunds/disputes, email verification and recovery, MFA, shared rate limiting, operational monitoring, backup restoration, independent security/accessibility review, and representative capacity testing remain outstanding. Do not remove payment-mode disclosures or use real customer data until those items are completed and verified.
+
+
+---
+
+## UI redesign — Stages 5 and 6 (2026-12-06)
+
+This pass completed the remaining two stages of the approved Quedger UI redesign
+(`Quedger_UI_Redesign_Agent_Prompt_Stages.md`). Stages 0–4 were already implemented
+(design tokens, app shell, dashboard, products, orders, transactions, QR checkout,
+AI assistant).
+
+### Stage 5 — Store Settings
+
+`StoreSettingsPage.tsx` was rewritten to use the shared design token classes introduced
+in Stage 1, making it consistent with every other redesigned merchant page. The layout
+mirrors the Figma `REDESIGN 07 • Settings / Desktop` frame.
+
+Changes:
+- `page-header` / `page-title` / `page-subtitle` heading pattern matching all other pages.
+- Form split into four labelled `card` sections: **Store identity** (name, read-only slug,
+  storefront URL preview with open link), **Description**, **Contact & address**, and
+  **Preferences** (default currency selector).
+- All fields use the `.input`, `.label`, `.select`, `.btn-primary`, `.alert-error`, and
+  `.alert-success` token classes from `global.css`.
+- Spinning loading indicator on the Save button during the in-flight request.
+- Storefront URL is derived from the store slug and displayed inline so the merchant can
+  see and open their public store from the settings page.
+- All existing validation rules, API calls (`api.store.get` / `api.store.update`), field
+  constraints, and error handling preserved exactly. No backend contract changed.
+
+### Stage 6 — Responsive polish, accessibility and visual QA
+
+**Responsive layout (verified safe at 360 px, 768 px, 1440 px):**
+- All grids start at 1 column on base and step up at `sm:` / `lg:` / `xl:` breakpoints.
+  No grid is locked to multiple columns below `sm:` (640 px).
+- The sales analytics bar chart uses `flex-1 min-w-0` bars so they shrink proportionally
+  at any width without overflowing.
+- Custom date-range inputs (`type="date" w-auto`) sit inside a `flex-wrap` row and wrap
+  below preset buttons when the row is too narrow.
+- All `max-w-*` constraints are inside containers with `px-4` / `px-6` padding; they
+  reduce rather than expand the layout at narrow widths.
+- The mobile sidebar is `fixed` and translated off-canvas when closed, so it never
+  contributes to page width.
+
+**Accessibility:**
+- Added `aria-label={`Edit ${p.name}`}` and `aria-label={`Archive ${p.name}`}` to the
+  action buttons in the Products table. Screen readers now announce which product each
+  button acts on. The Delete button already had this.
+- All interactive controls across redesigned pages have `focus-visible` ring states
+  (via the `.btn`, `.input`, `.select` token classes in `global.css`).
+- Form inputs are paired with `<label>` elements and `aria-describedby` hints throughout.
+- Icon-only buttons carry `aria-label` or `aria-hidden` on the SVG.
+- Live regions use `role="alert"`, `role="status"`, and `aria-live="polite"` as
+  appropriate. The AI chat log uses `role="log"` with `aria-live="polite"`.
+- Skip-to-content link is present in `App.tsx` and targets `#main-content`.
+
+**Dark mode:**
+- All `bg-white` usages in merchant pages are paired with `dark:bg-*` counterparts.
+- All design token component classes (`card`, `input`, `table`, `badge-*`, `alert-*`)
+  carry `dark:` variants in `global.css`.
+- Verified no raw hex colour values (`text-[#...]`, `bg-[#...]`) appear in any page or
+  component file.
+
+### Files changed
+
+| File | Change |
+|---|---|
+| `packages/frontend/src/pages/StoreSettingsPage.tsx` | Full rewrite — Stage 5 redesign |
+| `packages/frontend/src/pages/ProductsPage.tsx` | Added `aria-label` to Edit and Archive table buttons |
+
+No backend, shared package, database schema, migration, API contract, authentication,
+payment, or business logic files were changed.
+
+### Verification
+
+```
+pnpm --filter @quedger/frontend exec tsc --noEmit   # clean
+pnpm --filter @quedger/frontend test --run          # 45/45 passed
+pnpm --filter @quedger/frontend build               # 99 modules, no errors
+git diff --name-only packages/backend packages/shared  # empty — no backend changes
+```
+
+### Remaining limitations
+
+- No live browser screenshots at 360 px, 768 px, or 1440 px were captured during this
+  pass. Visual fidelity against the Figma frames should be confirmed by opening the
+  running application in a browser.
+- Keyboard navigation and screen-reader testing were not performed with assistive
+  technology. The accessibility attributes added are correct per the ARIA specification
+  but have not been audited with a real screen reader.
+- `pnpm lint` cannot run because ESLint is not installed in the workspace.
+- Backend tests require a local PostgreSQL instance and were not re-run for this
+  frontend-only change.

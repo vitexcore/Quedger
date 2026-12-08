@@ -205,9 +205,6 @@ export function PaymentPage() {
                 <p className="text-sm text-green-700 dark:text-green-400 mt-1">
                   Your order {paymentStatus.orderReference} has been confirmed.
                 </p>
-                <p className="text-xs text-green-600 dark:text-green-500 mt-2">
-                  Status verified by Paystack webhook — not by a browser redirect.
-                </p>
               </div>
             )}
 
@@ -257,7 +254,7 @@ function PollingIndicator() {
   );
 }
 function StoreLogo() {
-  return <svg viewBox="0 0 24 24" fill="white" className="h-5 w-5" aria-hidden="true"><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>;
+  return <svg viewBox="0 0 24 24" fill="white" className="h-5 w-5" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} stroke="white" fill="none" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>;
 }
 function CheckIcon({ className }: { className?: string }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>;

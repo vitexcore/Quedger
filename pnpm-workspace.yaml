@@ -2,5 +2,9 @@ packages:
   - 'packages/*'
 
 # argon2 needs its native binding install step for reliable password hashing.
+allowBuilds:
+  argon2: set this to true or false
+  esbuild: set this to true or false
+
 onlyBuiltDependencies:
   - argon2

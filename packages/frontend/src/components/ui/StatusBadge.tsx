@@ -1,6 +1,6 @@
 import type { ProductStatus, OrderStatus, PaymentStatus } from '@quedger/shared';
 
-type AnyStatus = ProductStatus | OrderStatus | PaymentStatus | 'low_stock' | 'ok_stock';
+type AnyStatus = ProductStatus | OrderStatus | PaymentStatus | 'low_stock' | 'ok_stock' | 'out_of_stock' | 'inactive' | 'critical' | 'warning' | 'info';
 
 const BADGE_CLASSES: Record<string, string> = {
   pending:          'badge-pending',
@@ -10,12 +10,17 @@ const BADGE_CLASSES: Record<string, string> = {
   active:           'badge-active',
   draft:            'badge-draft',
   archived:         'badge-archived',
-  awaiting_payment: 'badge-pending',
-  paid:             'badge-confirmed',
+  awaiting_payment: 'badge-awaiting_payment',
+  paid:             'badge-paid',
   failed:           'badge-failed',
   expired:          'badge-expired',
-  low_stock:        'badge bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-  ok_stock:         'badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+  low_stock:        'badge-low_stock',
+  ok_stock:         'badge-active',
+  out_of_stock:     'badge-out_of_stock',
+  inactive:         'badge-inactive',
+  critical:         'badge-critical',
+  warning:          'badge-warning',
+  info:             'badge-info',
 };
 
 const LABELS: Record<string, string> = {
@@ -32,6 +37,11 @@ const LABELS: Record<string, string> = {
   expired:          'Expired',
   low_stock:        'Low Stock',
   ok_stock:         'In Stock',
+  out_of_stock:     'Out of Stock',
+  inactive:         'Inactive',
+  critical:         'Critical',
+  warning:          'Warning',
+  info:             'Info',
 };
 
 interface StatusBadgeProps {

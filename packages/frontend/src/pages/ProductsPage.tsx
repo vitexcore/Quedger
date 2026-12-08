@@ -14,9 +14,9 @@ function formatCurrency(cents: number, currency = 'NGN') {
 }
 
 const STATUS_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  { value: 'active', label: 'Active' },
-  { value: 'draft', label: 'Draft' },
+  { value: 'all',      label: 'All statuses' },
+  { value: 'active',   label: 'Active' },
+  { value: 'draft',    label: 'Draft' },
   { value: 'archived', label: 'Archived' },
 ];
 
@@ -55,28 +55,28 @@ function productToForm(p: Product): ProductFormData {
 export function ProductsPage() {
   const [searchParams] = useSearchParams();
   const routeSearch = searchParams.get('search') ?? '';
-  const [products, setProducts] = useState<Product[]>([]);
-  const [meta, setMeta] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState(routeSearch);
+  const [products, setProducts]       = useState<Product[]>([]);
+  const [meta, setMeta]               = useState({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState<string | null>(null);
+  const [search, setSearch]           = useState(routeSearch);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [page, setPage] = useState(1);
+  const [page, setPage]               = useState(1);
 
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen]         = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [form, setForm] = useState<ProductFormData>(EMPTY_FORM);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const createRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const [form, setForm]                   = useState<ProductFormData>(EMPTY_FORM);
+  const [formError, setFormError]         = useState<string | null>(null);
+  const [saving, setSaving]               = useState(false);
+  const savingRef                         = useRef(false);
+  const createRequestRef                  = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const [archiveTarget, setArchiveTarget] = useState<Product | null>(null);
-  const [archiving, setArchiving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving]         = useState(false);
+  const [deleteTarget, setDeleteTarget]   = useState<Product | null>(null);
+  const [deleteError, setDeleteError]     = useState<string | null>(null);
+  const [deleting, setDeleting]           = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -114,12 +114,12 @@ export function ProductsPage() {
     if (savingRef.current) return;
     setFormError(null);
     const priceCents = Math.round(parseFloat(form.price_major) * 100);
-    if (!form.name.trim()) { setFormError('Product name is required.'); return; }
-    if (isNaN(priceCents) || priceCents < 0) { setFormError('Enter a valid price (e.g. 1500.00).'); return; }
-    const stockQty = parseInt(form.stock_quantity, 10);
-    if (isNaN(stockQty) || stockQty < 0) { setFormError('Stock quantity must be 0 or more.'); return; }
+    if (!form.name.trim())                            { setFormError('Product name is required.');              return; }
+    if (isNaN(priceCents) || priceCents < 0)          { setFormError('Enter a valid price (e.g. 1500.00).');    return; }
+    const stockQty  = parseInt(form.stock_quantity, 10);
+    if (isNaN(stockQty) || stockQty < 0)              { setFormError('Stock quantity must be 0 or more.');      return; }
     const threshold = parseInt(form.low_stock_threshold, 10);
-    if (isNaN(threshold) || threshold < 0) { setFormError('Low stock threshold must be 0 or more.'); return; }
+    if (isNaN(threshold) || threshold < 0)            { setFormError('Low stock threshold must be 0 or more.'); return; }
 
     setSaving(true);
     savingRef.current = true;
@@ -145,7 +145,7 @@ export function ProductsPage() {
           low_stock_threshold: threshold,
         };
         const fingerprint = JSON.stringify(payload);
-        const previous = createRequestRef.current;
+        const previous    = createRequestRef.current;
         const idempotencyKey = previous?.fingerprint === fingerprint ? previous.key : uuidv4();
         createRequestRef.current = { fingerprint, key: idempotencyKey };
         res = await api.products.create({ ...payload, idempotency_key: idempotencyKey });
@@ -194,12 +194,18 @@ export function ProductsPage() {
     }
   }
 
+  /* ─── Summary counts from loaded products ─── */
+  const lowStockCount  = products.filter((p) => p.stockQuantity > 0 && p.stockQuantity <= p.lowStockThreshold).length;
+  const outOfStockCount = products.filter((p) => p.stockQuantity === 0).length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+
+      {/* ── Page header ── */}
+      <div className="page-header">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Products</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Manage your store's product catalogue.</p>
+          <h1 className="page-title">Products</h1>
+          <p className="page-subtitle">Manage your store's product catalogue.</p>
         </div>
         <button type="button" className="btn-primary" onClick={openCreate}>
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
@@ -209,130 +215,243 @@ export function ProductsPage() {
         </button>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <input type="search" className="input sm:max-w-xs" placeholder="Search products…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search products" />
-        <select className="input sm:max-w-[180px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
-          {STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      {/* ── Summary chips ── */}
+      {!loading && products.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <SummaryChip label="Total shown" value={meta.total} />
+          <SummaryChip label="Low stock"   value={lowStockCount}   warn={lowStockCount > 0} />
+          <SummaryChip label="Out of stock" value={outOfStockCount} warn={outOfStockCount > 0} />
+        </div>
+      )}
+
+      {/* ── Search + filter bar ── */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1 sm:max-w-xs">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path strokeLinecap="round" d="m16 16 4 4" />
+          </svg>
+          <input
+            type="search"
+            className="input pl-9"
+            placeholder="Search products…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search products"
+          />
+        </div>
+        <select
+          className="select sm:w-44"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Filter by status"
+        >
+          {STATUS_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>{o.label}</option>
+          ))}
         </select>
       </div>
 
+      {/* ── Error ── */}
       {error && (
-        <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300" role="alert">
-          {error}
-        </div>
+        <div className="alert-error" role="alert">{error}</div>
       )}
 
+      {/* ── Loading ── */}
       {loading && <LoadingSpinner label="Loading products…" />}
 
+      {/* ── Empty state ── */}
       {!loading && products.length === 0 && (
         <EmptyState
           title="No products found"
-          description={search || statusFilter !== 'all' ? 'Try adjusting your search or filter.' : 'Add your first product to start building your catalogue.'}
-          action={!search && statusFilter === 'all' ? (
-            <button type="button" className="btn-primary" onClick={openCreate}>Add product</button>
-          ) : undefined}
+          description={
+            search || statusFilter !== 'all'
+              ? 'Try adjusting your search or filter.'
+              : 'Add your first product to start building your catalogue.'
+          }
+          action={
+            !search && statusFilter === 'all' ? (
+              <button type="button" className="btn-primary" onClick={openCreate}>
+                Add product
+              </button>
+            ) : undefined
+          }
         />
       )}
 
+      {/* ── Products table ── */}
       {!loading && products.length > 0 && (
-        <div className="card p-0 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border dark:border-slate-700 bg-surface-subtle dark:bg-slate-900/50">
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Product</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Status</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Price</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Stock</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Last updated</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border dark:divide-slate-700">
-                {products.map((p) => {
-                  const isLow = p.stockQuantity <= p.lowStockThreshold;
-                  return (
-                    <tr key={p.id} className="hover:bg-surface-subtle dark:hover:bg-slate-700/40 transition-colors">
-                      <td className="px-6 py-3">
-                        <p className="font-medium text-slate-900 dark:text-slate-100">{p.name}</p>
-                        {p.description && <p className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-xs">{p.description}</p>}
-                      </td>
-                      <td className="px-6 py-3"><StatusBadge status={p.status} /></td>
-                      <td className="px-6 py-3 text-right font-medium text-slate-900 dark:text-slate-100">{formatCurrency(p.priceCents, p.currency)}</td>
-                      <td className="px-6 py-3 text-right">
-                        <span className={`font-mono text-sm ${isLow ? 'text-amber-700 dark:text-amber-400 font-semibold' : 'text-slate-700 dark:text-slate-300'}`}>
-                          {p.stockQuantity}
-                        </span>
-                        {isLow && <span className="ml-1 text-xs text-amber-600 dark:text-amber-400">low</span>}
-                      </td>
-                      <td className="px-6 py-3 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">
-                        <time dateTime={p.updatedAt}>{formatDate(p.updatedAt)}</time>
-                      </td>
-                      <td className="px-6 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => openEdit(p)}>Edit</button>
-                          {p.status !== 'archived' && (
-                            <button type="button" className="btn-ghost px-2 py-1 text-xs text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20" onClick={() => setArchiveTarget(p)}>
-                              Archive
-                            </button>
-                          )}
+        <div className="table-wrapper">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Status</th>
+                <th className="text-right">Price</th>
+                <th className="text-right">Stock</th>
+                <th>Last updated</th>
+                <th className="text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((p) => {
+                const isLow     = p.stockQuantity > 0 && p.stockQuantity <= p.lowStockThreshold;
+                const isOut     = p.stockQuantity === 0;
+                return (
+                  <tr key={p.id}>
+                    <td>
+                      <p className="font-medium text-slate-900 dark:text-slate-100 leading-snug">{p.name}</p>
+                      {p.description && (
+                        <p className="mt-0.5 max-w-xs truncate text-xs text-slate-400 dark:text-slate-500">
+                          {p.description}
+                        </p>
+                      )}
+                    </td>
+                    <td><StatusBadge status={p.status} /></td>
+                    <td className="text-right font-medium text-slate-900 dark:text-slate-100">
+                      {formatCurrency(p.priceCents, p.currency)}
+                    </td>
+                    <td className="text-right">
+                      <span className={
+                        isOut ? 'font-mono text-sm font-semibold text-red-700 dark:text-red-400'
+                              : isLow ? 'font-mono text-sm font-semibold text-amber-700 dark:text-amber-400'
+                              : 'font-mono text-sm text-slate-700 dark:text-slate-300'
+                      }>
+                        {p.stockQuantity}
+                      </span>
+                      {isLow && !isOut && (
+                        <span className="ml-1.5 badge-low_stock text-2xs">low</span>
+                      )}
+                      {isOut && (
+                        <span className="ml-1.5 badge-out_of_stock text-2xs">out</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      <time dateTime={p.updatedAt} className="text-slate-500 dark:text-slate-400">
+                        {formatDate(p.updatedAt)}
+                      </time>
+                    </td>
+                    <td className="text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          className="btn-ghost px-2.5 py-1 text-xs"
+                          onClick={() => openEdit(p)}
+                          aria-label={`Edit ${p.name}`}
+                        >
+                          Edit
+                        </button>
+                        {p.status !== 'archived' && (
                           <button
                             type="button"
-                            className="btn-ghost px-2 py-1 text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-                            onClick={() => { setDeleteTarget(p); setDeleteError(null); }}
-                            aria-label={`Delete ${p.name}`}
+                            className="btn-ghost px-2.5 py-1 text-xs text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20"
+                            onClick={() => setArchiveTarget(p)}
+                            aria-label={`Archive ${p.name}`}
                           >
-                            Delete
+                            Archive
                           </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-ghost px-2.5 py-1 text-xs text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                          onClick={() => { setDeleteTarget(p); setDeleteError(null); }}
+                          aria-label={`Delete ${p.name}`}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
           <div className="px-6">
-            <Pagination page={meta.page} totalPages={meta.totalPages} total={meta.total} pageSize={meta.pageSize} onPage={setPage} />
+            <Pagination
+              page={meta.page}
+              totalPages={meta.totalPages}
+              total={meta.total}
+              pageSize={meta.pageSize}
+              onPage={setPage}
+            />
           </div>
         </div>
       )}
 
+      {/* ── Add / Edit modal ── */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editingProduct ? 'Edit product' : 'Add product'}
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>Cancel</button>
+            <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>
+              Cancel
+            </button>
             <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
-              {saving ? 'Saving…' : (editingProduct ? 'Save changes' : 'Create product')}
+              {saving ? 'Saving…' : editingProduct ? 'Save changes' : 'Create product'}
             </button>
           </>
         }
       >
         <div className="space-y-4">
           {formError && (
-            <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-3 py-2 text-sm text-red-700 dark:text-red-300" role="alert">
-              {formError}
-            </div>
+            <div className="alert-error" role="alert">{formError}</div>
           )}
+
           <div>
             <label className="label" htmlFor="prod-name">Name <span aria-hidden="true">*</span></label>
-            <input id="prod-name" className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={200} required />
+            <input
+              id="prod-name"
+              className="input"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              maxLength={200}
+              required
+            />
           </div>
+
           <div>
             <label className="label" htmlFor="prod-desc">Description</label>
-            <textarea id="prod-desc" className="input" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={2000} />
+            <textarea
+              id="prod-desc"
+              className="input"
+              rows={3}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              maxLength={2000}
+            />
           </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="label" htmlFor="prod-price">Price <span aria-hidden="true">*</span></label>
-              <input id="prod-price" className="input" type="number" min="0" step="0.01" value={form.price_major} onChange={(e) => setForm({ ...form, price_major: e.target.value })} required />
+              <input
+                id="prod-price"
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.price_major}
+                onChange={(e) => setForm({ ...form, price_major: e.target.value })}
+                required
+              />
             </div>
             <div>
               <label className="label" htmlFor="prod-currency">Currency</label>
-              <select id="prod-currency" className="input" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+              <select
+                id="prod-currency"
+                className="select"
+                value={form.currency}
+                onChange={(e) => setForm({ ...form, currency: e.target.value })}
+              >
                 <option value="NGN">NGN</option>
                 <option value="GBP">GBP</option>
                 <option value="USD">USD</option>
@@ -340,42 +459,77 @@ export function ProductsPage() {
               </select>
             </div>
           </div>
+
           <div>
             <label className="label" htmlFor="prod-status">Status</label>
-            <select id="prod-status" className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+            <select
+              id="prod-status"
+              className="select"
+              value={form.status}
+              onChange={(e) => setForm({ ...form, status: e.target.value })}
+            >
               <option value="draft">Draft</option>
               <option value="active">Active</option>
               <option value="archived">Archived</option>
             </select>
           </div>
+
           {!editingProduct && (
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="label" htmlFor="prod-stock">Initial stock</label>
-                <input id="prod-stock" className="input" type="number" min="0" step="1" value={form.stock_quantity} onChange={(e) => setForm({ ...form, stock_quantity: e.target.value })} />
+                <input
+                  id="prod-stock"
+                  className="input"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.stock_quantity}
+                  onChange={(e) => setForm({ ...form, stock_quantity: e.target.value })}
+                />
               </div>
               <div>
                 <label className="label" htmlFor="prod-threshold">Low stock alert at</label>
-                <input id="prod-threshold" className="input" type="number" min="0" step="1" value={form.low_stock_threshold} onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })} />
+                <input
+                  id="prod-threshold"
+                  className="input"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.low_stock_threshold}
+                  onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })}
+                />
               </div>
             </div>
           )}
+
           {editingProduct && (
             <div>
               <label className="label" htmlFor="prod-threshold2">Low stock alert at</label>
-              <input id="prod-threshold2" className="input" type="number" min="0" step="1" value={form.low_stock_threshold} onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })} />
+              <input
+                id="prod-threshold2"
+                className="input"
+                type="number"
+                min="0"
+                step="1"
+                value={form.low_stock_threshold}
+                onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })}
+              />
             </div>
           )}
         </div>
       </Modal>
 
+      {/* ── Archive confirmation modal ── */}
       <Modal
         open={archiveTarget !== null}
         onClose={() => setArchiveTarget(null)}
         title="Archive product"
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setArchiveTarget(null)}>Cancel</button>
+            <button type="button" className="btn-secondary" onClick={() => setArchiveTarget(null)}>
+              Cancel
+            </button>
             <button type="button" className="btn-danger" onClick={handleArchive} disabled={archiving}>
               {archiving ? 'Archiving…' : 'Archive product'}
             </button>
@@ -383,18 +537,27 @@ export function ProductsPage() {
         }
       >
         <p className="text-sm text-slate-700 dark:text-slate-300">
-          Archive <strong>{archiveTarget?.name}</strong>? It will be hidden from your catalogue but not deleted.
+          Archive <strong className="text-slate-900 dark:text-slate-100">{archiveTarget?.name}</strong>?
+          It will be hidden from your catalogue but not deleted.
           You can restore it by editing and changing the status back to active.
         </p>
       </Modal>
 
+      {/* ── Delete confirmation modal ── */}
       <Modal
         open={deleteTarget !== null}
         onClose={() => { if (!deleting) { setDeleteTarget(null); setDeleteError(null); } }}
         title="Delete product"
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => { setDeleteTarget(null); setDeleteError(null); }} disabled={deleting}>Cancel</button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => { setDeleteTarget(null); setDeleteError(null); }}
+              disabled={deleting}
+            >
+              Cancel
+            </button>
             <button type="button" className="btn-danger" onClick={handleDelete} disabled={deleting}>
               {deleting ? 'Deleting…' : 'Delete permanently'}
             </button>
@@ -402,14 +565,30 @@ export function ProductsPage() {
         }
       >
         {deleteError && (
-          <div className="mb-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-3 py-2 text-sm text-red-700 dark:text-red-300" role="alert">
-            {deleteError}
-          </div>
+          <div className="alert-error mb-3" role="alert">{deleteError}</div>
         )}
         <p className="text-sm text-slate-700 dark:text-slate-300">
-          Permanently delete <strong>{deleteTarget?.name}</strong>? Existing order records keep their saved item details. Products with remaining stock or inventory adjustment history cannot be deleted; archive those products instead.
+          Permanently delete{' '}
+          <strong className="text-slate-900 dark:text-slate-100">{deleteTarget?.name}</strong>?
+          Existing order records keep their saved item details. Products with remaining stock or
+          inventory adjustment history cannot be deleted; archive those instead.
         </p>
       </Modal>
+    </div>
+  );
+}
+
+/* ── Summary chip ── */
+function SummaryChip({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
+  return (
+    <div
+      className={`metric-card ${warn ? 'border-amber-200 bg-amber-50 dark:border-amber-800/50 dark:bg-amber-900/20' : ''}`}
+      aria-label={`${label}: ${value}`}
+    >
+      <span className="metric-label">{label}</span>
+      <p className={`text-2xl font-bold mt-1 ${warn ? 'text-amber-800 dark:text-amber-300' : 'metric-value'}`}>
+        {value.toLocaleString()}
+      </p>
     </div>
   );
 }

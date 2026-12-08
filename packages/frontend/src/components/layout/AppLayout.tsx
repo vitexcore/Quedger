@@ -30,7 +30,7 @@ export function AppLayout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-surface-subtle dark:bg-slate-950">
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} onHelpOpen={() => setHelpOpen(true)} />
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <Topbar
@@ -41,19 +41,19 @@ export function AppLayout() {
         <main
           ref={mainRef}
           id="main-content"
-          className="flex-1 overflow-y-auto p-4 lg:p-6"
+          className="flex-1 overflow-y-auto"
           tabIndex={-1}
         >
-          <Outlet />
+          {/* Content wrapper — constrained width, consistent page padding */}
+          <div className="mx-auto w-full max-w-screen-xl px-4 py-5 lg:px-8 lg:py-6">
+            <Outlet />
+          </div>
         </main>
       </div>
       <div className="scroll-progress" aria-hidden="true" style={{ width: `${scrollProgress}%` }} />
       <div className="fixed bottom-5 right-5 z-20 flex flex-col items-end gap-2 print:hidden">
-        <button type="button" className="btn-secondary shadow-card" onClick={() => setHelpOpen(true)} aria-label="Open help and frequently asked questions">
-          <span aria-hidden="true">?</span><span className="hidden sm:inline">Help</span>
-        </button>
         {scrollProgress > 8 && (
-          <button type="button" className="btn-primary shadow-card" onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Scroll back to top">
+          <button type="button" className="btn-ghost shadow-card" onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Scroll back to top">
             <span aria-hidden="true">↑</span><span className="hidden sm:inline">Back to top</span>
           </button>
         )}
@@ -62,7 +62,7 @@ export function AppLayout() {
         <div className="space-y-3">
           <details className="faq-item" open>
             <summary>Are Quedger payments real?</summary>
-            <p>Payments use Paystack test mode. No real funds are transferred. Payment status is confirmed by the backend from trusted Paystack events.</p>
+            <p>Payments use Paystack test mode. No real funds are transferred.</p>
           </details>
           <details className="faq-item">
             <summary>Can the AI assistant change my store?</summary>
