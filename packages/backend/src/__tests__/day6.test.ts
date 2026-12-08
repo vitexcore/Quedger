@@ -594,7 +594,7 @@ describe('Payment status cannot be forged by client', () => {
 describe('Database-level idempotency constraint', () => {
   it('idempotency_key unique constraint prevents two distinct orders with same key', async () => {
     const m = await registerUser(uniqueEmail());
-    const { slug, productId } = await setupStoreWithProduct(m, 20);
+    const { slug } = await setupStoreWithProduct(m, 20);
     const idempKey = crypto.randomUUID();
 
     const client = await getClient();

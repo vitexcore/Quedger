@@ -423,13 +423,12 @@ describe('Inventory', () => {
 
   it('inventory summary excludes archived products', async () => {
     const m = await registerUser(uniqueEmail());
-    const create = await authed('post', '/api/products', m.cookies, m.csrfToken, {
+    await authed('post', '/api/products', m.cookies, m.csrfToken, {
       name: 'To Be Archived',
       price_cents: 100,
       status: 'archived',
       stock_quantity: 100,
     });
-    const id = create.body.data.id as string;
     // Also create an active one
     await authed('post', '/api/products', m.cookies, m.csrfToken, {
       name: 'Active Product',

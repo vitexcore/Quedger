@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import Joi from 'joi';
 import { getClient, query } from '../db/pool.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
-import { loadUser, optionalLoadUser } from '../auth/middleware.js';
+import { optionalLoadUser } from '../auth/middleware.js';
 import { config } from '../config.js';
 import {
   createPaystackSubaccount,

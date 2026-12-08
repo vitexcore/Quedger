@@ -20,7 +20,7 @@
  */
 
 import crypto from 'node:crypto';
-import { query, getClient } from '../db/pool.js';
+import { getClient } from '../db/pool.js';
 import { config } from '../config.js';
 
 // ---------------------------------------------------------------------------

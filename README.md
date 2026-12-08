@@ -457,7 +457,7 @@ pnpm dev
 | `SESSION_SECRET` | ✅ | Min 32-char random string |
 | `NODE_ENV` | — | `development` / `test` / `production` |
 | `PORT` | — | Backend port (default: `3001`) |
-| `CORS_ORIGIN` | — | Allowed frontend origin (default: `http://localhost:5173`) |
+| `CORS_ORIGIN` | — | Allowed frontend origin(s), comma-separated (default: `https://quedger.vercel.app`) |
 | `CROSS_ORIGIN_COOKIES` | — | Set true when the browser calls a separate HTTPS API origin directly; leave false when Vercel proxies `/api` through the frontend origin |
 | `DB_SSL` | — | `true` to require TLS (required in production) |
 | `DB_POOL_MAX` | — | Maximum PostgreSQL connections per backend instance (default: `10`) |
@@ -468,7 +468,7 @@ pnpm dev
 | `PAYSTACK_SECRET_KEY` | — | Paystack test key (`sk_test_...`) only. Missing or live-mode keys disable new payment initialization with 503. |
 | `PAYSTACK_SUBACCOUNTS_REQUIRED` | — | Requires one verified Paystack subaccount per store before checkout; defaults to true in production and false in development/test. |
 | `PAYSTACK_WEBHOOK_SECRET` | — | Optional current timestamped webhook signing secret (`whsec_...`); legacy signed-header verification remains supported. |
-| `PAYSTACK_CALLBACK_URL` | — | Backend callback URL after Paystack payment (default: `http://localhost:3001/api/checkout/paystack/callback`) |
+| `PAYSTACK_CALLBACK_URL` | — | Backend callback URL after Paystack payment (default: `https://quedger.onrender.com/api/checkout/paystack/callback`) |
 | `ANALYTICS_TIMEZONE` | — | IANA timezone for analytics date boundaries and daily grouping (default: `Africa/Lagos`) |
 | `AI_API_KEY` | — | OpenRouter API key (`sk-or-v1-...`). Without it, the assistant returns a graceful unavailable message. Get one at [openrouter.ai/keys](https://openrouter.ai/keys). |
 | `AI_MODEL` | — | OpenRouter model slug (default: `google/gemini-3.8-flash`). **Verify this slug exists at [openrouter.ai/models](https://openrouter.ai/models) before use** — model slugs change over time and a stale slug will cause the AI assistant to fail silently. |
@@ -668,11 +668,24 @@ pnpm db:migrate:rollback   # Roll back the last applied migration
 
 ```bash
 pnpm test                    # All workspaces
-pnpm --filter @quedger/backend test   # Backend only, run serially (database-backed suites)
+pnpm --filter @quedger/backend test   # Backend only (auto-provisions local test DB, run serially)
 pnpm --filter @quedger/frontend test  # Frontend only
-pnpm lint                    # Requires ESLint; it is not currently installed in the workspace
+pnpm lint                    # ESLint (backend + frontend)
 VITE_API_URL=https://api.example.com pnpm build # Set only when the browser calls a separate API origin directly
 ```
+
+### Backend test database
+
+The backend suites boot the real Express app and hit PostgreSQL on every request, so they must run against a fast local database — the remote Neon endpoint (~200 ms per query from a developer machine) cannot fit Jest's 5-second per-test timeout, and the tests fail wholesale whenever the remote endpoint or the network is degraded.
+
+`packages/backend/scripts/run-tests.mjs` handles this automatically before running Jest:
+
+1. Creates a local `quedger_test` database if it does not exist (Unix socket, peer auth for your OS user; override with `TEST_DATABASE_URL`, `TEST_DB_SOCKET`, `TEST_DB_NAME`, or `PGUSER` for CI).
+2. Applies all pending migrations so the schema matches the app.
+3. Clears stale rows from previous runs.
+4. Runs Jest with `DATABASE_URL` pointed at the test database, `DB_SSL=false`, and `AI_API_KEY` cleared so assistant tests exercise the deterministic fallback path (no live AI provider calls). The real Paystack **test** key from `.env` is still used for payment/webhook suites.
+
+Requirements: a local PostgreSQL (any 14+) with your OS user able to create databases (`CREATE DATABASE` privilege, or a superuser). No password needed when using the default Unix-socket peer authentication.
 
 ### Historical Day 9 test snapshot
 
@@ -1011,14 +1024,37 @@ Regression coverage added or updated for anonymous buyer checkout, store-scoped 
 ```sh
 pnpm install
 [ -f packages/backend/.env ] || cp packages/backend/.env.example packages/backend/.env
-# Set local DATABASE_URL and a strong SESSION_SECRET in packages/backend/.env.
+# Set DATABASE_URL and a strong SESSION_SECRET in packages/backend/.env.
 pnpm db:migrate
 pnpm build
-env PAYSTACK_SECRET_KEY= AI_API_KEY= pnpm test
+pnpm test      # backend auto-provisions a local quedger_test database
+pnpm lint
 pnpm dev
 ```
 
-`pnpm lint` currently requires adding/installing the missing ESLint toolchain. Keep Paystack test credentials and AI keys server-side only; leave the payment key unset to verify the no-provider fallback.
+`pnpm lint` now runs ESLint 9 with per-package flat configs (backend: TypeScript + Node globals for `scripts/`; frontend: TypeScript + React hooks + react-refresh). Keep Paystack test credentials and AI keys server-side only; leave the payment key unset to verify the no-provider fallback.
+
+---
+
+## Test and toolchain repair (2026-12-02)
+
+A full `pnpm test` run initially failed wholesale: 159 of 220 backend tests failed with `AggregateError`/timeout because the remote Neon `-pooler` endpoint in `packages/backend/.env` stopped answering the Postgres TLS handshake (TCP connected, handshake never completed — provider-side incident, since recovered), and even the direct endpoint's ~200 ms per-query latency cannot fit Jest's 5-second per-test timeout. Fixes made:
+
+- **Local test-database runner** (`packages/backend/scripts/run-tests.mjs`, wired into the backend `test` script): provisions `quedger_test` on the local PostgreSQL via Unix-socket peer auth, applies all migrations, clears stale rows, and runs Jest against it with `AI_API_KEY` cleared (deterministic fallback; no live OpenRouter calls). Overridable via `TEST_DATABASE_URL`, `TEST_DB_SOCKET`, `TEST_DB_NAME`, `PGUSER` for CI.
+- **ESLint installed and configured** (it was previously absent, so `pnpm lint` could not run at all): `eslint@9`, `@eslint/js`, `typescript-eslint@8` in both packages, plus `eslint-plugin-react`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and `globals` in the frontend/backend as appropriate. Lint now passes with zero errors and zero warnings.
+- **Lint cleanups**: removed an unused `loginUser` helper, unused `create`/destructured variables in tests, an unused `loadUser` import in `routes/auth.ts`, an unused `query` import in `services/paystackService.ts`, a stale `eslint-disable` directive in `app.ts`; added targeted `react-refresh` disables for the intentional context+hook pattern in `cart.tsx`/`theme.tsx`.
+- **Dependency vulnerabilities fixed** via pnpm overrides: `ws` 8.23.1 (GHSA-37g9-w4hg-h9qr, high — came through `openai`) and `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m, critical — came through `argon2`→`cross-env`). `pnpm audit --prod` now reports no known vulnerabilities.
+
+Verification performed on 2026-12-02:
+
+- `pnpm test`: backend 12 suites / 220 tests passed; frontend 3 files / 45 tests passed. The Paystack provider-error test in `day6` performs a live test-mode API call (it requires the real `sk_test_` key from `.env`).
+- `pnpm lint`: both packages clean (0 errors, 0 warnings).
+- `pnpm build`: shared, backend (tsc), and frontend (vite) builds all pass.
+- `pnpm audit --prod`: no known vulnerabilities.
+- Backend booted against the remote Neon database (pooler endpoint, recovered): `GET /health` returned `ok` with `database: ok`.
+- The remote database was not modified by tests; all test writes went to the local `quedger_test` database.
+
+Remaining notes: the `day6` Paystack integration test depends on outbound network access to Paystack's test API; the rest of the suite is fully local and offline.
 
 ---
 

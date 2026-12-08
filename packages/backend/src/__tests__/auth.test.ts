@@ -99,22 +99,6 @@ async function createTestOrder(storeId: string, reference: string, totalCents: n
   return result.rows[0]!.id;
 }
 
-// Helper: login and return cookies + CSRF token
-async function loginUser(
-  email: string,
-  password = 'TestPass123!',
-): Promise<{ cookies: string; csrfToken: string }> {
-  const { csrfToken: token1, cookies: cookies1 } = await getCsrfToken('');
-  const res = await request(app)
-    .post('/api/auth/login')
-    .set('Cookie', cookies1)
-    .set('x-csrf-token', token1)
-    .send({ email, password });
-  const sessionCookies = mergeCookies(cookies1, extractCookies(res));
-  const { csrfToken, cookies: finalCookies } = await getCsrfToken(sessionCookies);
-  return { cookies: finalCookies, csrfToken };
-}
-
 // Helper: make an authenticated request with CSRF token
 function authedRequest(
   method: 'get' | 'post' | 'put' | 'patch' | 'delete',

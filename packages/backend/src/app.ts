@@ -230,7 +230,6 @@ export function createApp(): express.Application {
   // -------------------------------------------------------------------------
   // Global error handler — NEVER exposes stack traces or internal details
   // -------------------------------------------------------------------------
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     // Log the real error internally with sufficient detail for debugging
     const message = err instanceof Error ? err.message : String(err);
