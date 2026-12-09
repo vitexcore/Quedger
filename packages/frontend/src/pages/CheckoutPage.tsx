@@ -157,6 +157,11 @@ export function CheckoutPage() {
             </li>
           ))}
         </ol>
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed border-t border-border dark:border-slate-700 pt-4">
+          Payment status is determined exclusively by Quedger&apos;s backend after Paystack
+          verification. A QR scan, checkout visit, or browser redirect is never treated as proof
+          of payment. Paystack test mode does not transfer real funds.
+        </p>
       </div>
 
     </div>

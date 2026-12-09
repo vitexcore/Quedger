@@ -102,6 +102,37 @@ async function insertProduct(
   return res.rows[0]!.id;
 }
 
+/** Bulk insert for limit/pagination tests — avoids N round-trips that blow Jest's 5s timeout. */
+async function insertProducts(
+  storeId: string,
+  products: Array<{
+    name: string;
+    stockQuantity: number;
+    lowStockThreshold?: number;
+    status?: 'active' | 'draft' | 'archived';
+  }>,
+): Promise<void> {
+  if (products.length === 0) return;
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+  let i = 1;
+  for (const product of products) {
+    placeholders.push(`($${i++}, $${i++}, $${i++}, $${i++}, $${i++}, 10000, 'NGN')`);
+    values.push(
+      storeId,
+      product.name,
+      product.stockQuantity,
+      product.lowStockThreshold ?? 5,
+      product.status ?? 'active',
+    );
+  }
+  await query(
+    `INSERT INTO products (store_id, name, stock_quantity, low_stock_threshold, status, price_cents, currency)
+     VALUES ${placeholders.join(', ')}`,
+    values,
+  );
+}
+
 async function fetchAlerts(merchant: TestMerchant): Promise<request.Response> {
   return request(app)
     .get('/api/inventory/alerts')
@@ -191,9 +222,15 @@ describe('GET /api/inventory/alerts — deterministic alert calculations', () =>
 
   it('keeps summary counts accurate when displayed alerts are limited', async () => {
     const merchant = await registerMerchant();
-    for (let i = 0; i < 55; i += 1) {
-      await insertProduct(merchant.storeId, `Out Item ${i}`, 0, 5, 'active');
-    }
+    await insertProducts(
+      merchant.storeId,
+      Array.from({ length: 55 }, (_, i) => ({
+        name: `Out Item ${i}`,
+        stockQuantity: 0,
+        lowStockThreshold: 5,
+        status: 'active' as const,
+      })),
+    );
 
     const res = await fetchAlerts(merchant);
     expect(res.status).toBe(200);
@@ -204,9 +241,15 @@ describe('GET /api/inventory/alerts — deterministic alert calculations', () =>
 
   it('does not let non-alert products consume the alert display limit', async () => {
     const merchant = await registerMerchant();
-    for (let i = 0; i < 50; i += 1) {
-      await insertProduct(merchant.storeId, `Healthy ${i}`, 6, 5, 'active');
-    }
+    await insertProducts(
+      merchant.storeId,
+      Array.from({ length: 50 }, (_, i) => ({
+        name: `Healthy ${i}`,
+        stockQuantity: 6,
+        lowStockThreshold: 5,
+        status: 'active' as const,
+      })),
+    );
     await insertProduct(merchant.storeId, 'Inactive With Stock', 100, 5, 'draft');
 
     const res = await fetchAlerts(merchant);
