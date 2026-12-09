@@ -37,9 +37,11 @@ export const { doubleCsrfProtection, generateCsrfToken } = doubleCsrf({
   cookieOptions: {
     httpOnly: false, // Must be readable by JavaScript to include in x-csrf-token header
     // Use SameSite=None when the frontend and backend are on different origins.
-    // SameSite=None requires Secure=true; browsers reject None cookies over HTTP.
+    // SameSite=None requires Secure=true; the browser rejects SameSite=None cookies
+    // that are not Secure, so we enforce Secure whenever crossOrigin is enabled,
+    // in addition to the standard production requirement.
     sameSite: config.crossOrigin ? 'none' : ('lax' as const),
-    secure: config.env === 'production',
+    secure: config.crossOrigin || config.env === 'production',
     path: '/',
   },
   // Only protect state-changing methods

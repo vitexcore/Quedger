@@ -609,4 +609,99 @@ describe('CSRF protection', () => {
       .send({ name: 'Test', price_cents: 1000 });
     expect(res.status).toBe(403);
   });
+
+  // Regression test: Vercel server-side proxy strips the Origin header.
+  // State-changing requests arriving with no Origin header (server-to-server)
+  // must be processed normally — they cannot be browser CSRF attacks, and the
+  // double-submit cookie provides the actual protection.
+  it('processes login with no Origin header (Vercel proxy simulation)', async () => {
+    const email = uniqueEmail();
+    // Register first so we have a user to log in as
+    const { csrfToken: regToken, cookies: regCookies } = await getCsrfToken('');
+    await request(app)
+      .post('/api/auth/register')
+      .set('Cookie', regCookies)
+      .set('x-csrf-token', regToken)
+      .send({ email, password: 'TestPass123!', storeName: 'Proxy Test Store' });
+
+    // Simulate Vercel proxy: get CSRF token with no Origin header
+    const csrfRes = await request(app)
+      .get('/api/auth/csrf-token');
+      // No Origin header — simulates Vercel server-to-server request to Render
+    expect(csrfRes.status).toBe(200);
+    const proxyToken = csrfRes.body.data?.token;
+    const proxyCookies = extractCookies(csrfRes);
+
+    // Simulate Vercel proxy: POST login with no Origin header
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', proxyCookies)
+      .set('x-csrf-token', proxyToken)
+      // No Origin header — simulates Vercel server-to-server request to Render
+      .send({ email, password: 'TestPass123!' });
+
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.ok).toBe(true);
+    expect(loginRes.body.data.user.email).toBe(email);
+  });
+
+  // Regression test: CSRF token endpoint must be accessible regardless of Origin.
+  // This covers both: (a) no Origin (Vercel proxy) and (b) known Origin (direct).
+  it('issues CSRF token with no Origin header (Vercel proxy simulation)', async () => {
+    const res = await request(app)
+      .get('/api/auth/csrf-token');
+      // No Origin header — simulates Vercel server-to-server request
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.data?.token).toBe('string');
+    expect(res.body.data?.token.length).toBeGreaterThan(0);
+  });
+
+  // Regression test: CSRF token endpoint must be accessible from known origins.
+  // This covers direct cross-origin requests when VITE_API_URL is set.
+  it('issues CSRF token with a known allowed Origin header (direct cross-origin)', async () => {
+    const res = await request(app)
+      .get('/api/auth/csrf-token')
+      .set('Origin', 'https://quedger.vercel.app');
+    expect(res.status).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.data?.token).toBe('string');
+    expect(res.body.data?.token.length).toBeGreaterThan(0);
+    // Response must include CORS headers for the cross-origin browser request
+    expect(res.headers['access-control-allow-origin']).toBe('https://quedger.vercel.app');
+  });
+
+  // Regression test: complete login flow from a known allowed origin.
+  it('processes login with a known allowed Origin header (direct cross-origin)', async () => {
+    const email = uniqueEmail();
+    // Register (no Origin — simulating proxy for setup)
+    const { csrfToken: regToken, cookies: regCookies } = await getCsrfToken('');
+    await request(app)
+      .post('/api/auth/register')
+      .set('Cookie', regCookies)
+      .set('x-csrf-token', regToken)
+      .send({ email, password: 'TestPass123!', storeName: 'Direct Origin Store' });
+
+    // Get CSRF token with known origin
+    const csrfRes = await request(app)
+      .get('/api/auth/csrf-token')
+      .set('Origin', 'https://quedger.vercel.app');
+    expect(csrfRes.status).toBe(200);
+    const directToken = csrfRes.body.data?.token;
+    const directCookies = extractCookies(csrfRes);
+
+    // Login with known origin
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', directCookies)
+      .set('x-csrf-token', directToken)
+      .set('Origin', 'https://quedger.vercel.app')
+      .send({ email, password: 'TestPass123!' });
+
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.ok).toBe(true);
+    expect(loginRes.body.data.user.email).toBe(email);
+    // Response must include CORS headers for the cross-origin browser response
+    expect(loginRes.headers['access-control-allow-origin']).toBe('https://quedger.vercel.app');
+  });
 });

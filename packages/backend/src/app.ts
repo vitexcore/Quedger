@@ -105,7 +105,25 @@ export function createApp(): express.Application {
   app.use('/health', healthRouter);
 
   // -------------------------------------------------------------------------
-  // CORS — explicit allowlist, not wildcard
+  // Cookie parsing — required by CORS origin detection, CSRF token generation,
+  // and the session middleware. Must run before all of them.
+  // -------------------------------------------------------------------------
+  app.use(cookieParser());
+
+  // -------------------------------------------------------------------------
+  // CORS — explicit allowlist, not wildcard.
+  //
+  // Origin handling notes:
+  //  - Requests with a known, explicitly allowed Origin header get full CORS
+  //    response headers (required for direct cross-origin frontend → backend
+  //    calls, e.g. when VITE_API_URL is set to the Render backend origin).
+  //  - Requests with NO Origin header are server-to-server requests (e.g.
+  //    Vercel's server-side rewrite proxying a browser request to Render, or
+  //    health checks). These cannot be browser-initiated CSRF attacks — a
+  //    browser always includes an Origin on cross-site requests. Passing them
+  //    through without CORS headers is correct; the double-submit CSRF token
+  //    is the actual protection for state-changing requests.
+  //  - Requests from an unknown Origin are rejected.
   // -------------------------------------------------------------------------
   const allowedOrigins = config.corsOrigin.split(',').map((o) => o.trim());
   if (config.vercelUrl) allowedOrigins.push(`https://${config.vercelUrl}`);
@@ -115,9 +133,12 @@ export function createApp(): express.Application {
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow server-to-server requests (no Origin header) in development/test only
-        if (!origin && config.env !== 'production') return callback(null, true);
-        if (origin && allowedOrigins.includes(origin)) return callback(null, true);
+        // No Origin header — server-to-server proxy (e.g. Vercel rewrite → Render).
+        // Cannot be a browser CSRF attack. Allow through without CORS headers.
+        if (!origin) return callback(null, false);
+        // Known allowed origin — set CORS response headers.
+        if (allowedOrigins.includes(origin)) return callback(null, true);
+        // Unknown origin — reject.
         callback(new Error('Not allowed by CORS'));
       },
       credentials: true,
@@ -127,12 +148,32 @@ export function createApp(): express.Application {
   );
 
   // -------------------------------------------------------------------------
-  // Cookie parsing — MUST run before session and CSRF middleware.
-  // The csrf-csrf library reads req.cookies directly; if this middleware is
-  // absent, req.cookies is undefined and CSRF throws "Cannot use 'in' operator
-  // to search for 'quedger.csrf' in undefined".
+  // CSRF token endpoint — GET /api/auth/csrf-token
+  //
+  // Registered after CORS so that:
+  //  - Direct cross-origin browser requests (VITE_API_URL set to backend URL)
+  //    receive the Access-Control-Allow-Origin response header and succeed.
+  //  - Vercel-proxied requests (no Origin header) pass through CORS and also
+  //    succeed — the browser treats those as same-origin requests anyway.
+  //
+  // This is a GET endpoint (safe, non-state-changing). It sets the signed CSRF
+  // cookie and returns the token value the frontend must include as the
+  // x-csrf-token header on every state-changing request.
+  //
+  // Session middleware has not yet run at this point, so req.session is not
+  // populated. The CSRF HMAC session identifier defaults to 'anonymous' when
+  // no session cookie is present — this is correct for the double-submit
+  // pattern on unauthenticated requests.
   // -------------------------------------------------------------------------
-  app.use(cookieParser());
+  app.get('/api/auth/csrf-token', (req: Request, res: Response) => {
+    const token = generateCsrfToken(req, res);
+    const body: ApiSuccess<{ token: string }> = { ok: true, data: { token } };
+    res.status(200).json(body);
+  });
+
+  // -------------------------------------------------------------------------
+  // Cookie parsing note — cookieParser is mounted once above (before CORS).
+  // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
   // Compression
@@ -189,18 +230,10 @@ export function createApp(): express.Application {
   // -------------------------------------------------------------------------
   // CSRF protection — double-submit cookie pattern via csrf-csrf library.
   //
-  // The CSRF token endpoint must come BEFORE doubleCsrfProtection so that
-  // the GET request to /api/auth/csrf-token is not blocked by CSRF checks.
   // State-changing requests (POST, PUT, PATCH, DELETE) to /api/* must include
   // the x-csrf-token header matching the value from the CSRF cookie.
+  // The CSRF token endpoint (GET /api/auth/csrf-token) is registered above.
   // -------------------------------------------------------------------------
-  // CSRF token endpoint — must be before doubleCsrfProtection.
-  // Returns a fresh CSRF token for the frontend to use on subsequent state-changing requests.
-  app.get('/api/auth/csrf-token', (req: Request, res: Response) => {
-    const token = generateCsrfToken(req, res);
-    const body: ApiSuccess<{ token: string }> = { ok: true, data: { token } };
-    res.status(200).json(body);
-  });
 
   // Apply CSRF protection to all /api/* routes (state-changing methods only)
   app.use('/api', doubleCsrfProtection);
