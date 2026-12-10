@@ -11,17 +11,14 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { QRCodeSVG, QRCodeCanvas } from 'qrcode.react';
 import { api } from '../lib/api.js';
-import { useAuth } from '../lib/auth.js';
 import { Modal } from '../components/ui/Modal.tsx';
 import type { MerchantQRInfo } from '@quedger/shared';
 
 export function CheckoutPage() {
-  const { user } = useAuth();
   const [qrInfo, setQrInfo] = useState<MerchantQRInfo | null>(null);
   const [qrLoading, setQrLoading] = useState(true);
   const [qrError, setQrError] = useState<string | null>(null);
 
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [copyQrState, setCopyQrState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [regenOpen, setRegenOpen] = useState(false);
   const [regenLoading, setRegenLoading] = useState(false);
@@ -45,23 +42,11 @@ export function CheckoutPage() {
     ? `${window.location.origin}/qr/${qrInfo.qrCheckoutId}`
     : null;
 
-  // Storefront URL (existing product browsing path)
-  const storefrontUrl = (qrInfo?.slug ?? user?.storeSlug)
-    ? `${window.location.origin}/store/${encodeURIComponent(qrInfo?.slug ?? user?.storeSlug ?? '')}`
-    : null;
-
   async function copyCheckoutUrl() {
     if (!qrCheckoutUrl) return;
     try { await navigator.clipboard.writeText(qrCheckoutUrl); setCopyQrState('copied'); }
     catch { setCopyQrState('error'); }
     window.setTimeout(() => setCopyQrState('idle'), 2500);
-  }
-
-  async function copyStoreLink() {
-    if (!storefrontUrl) return;
-    try { await navigator.clipboard.writeText(storefrontUrl); setCopyState('copied'); }
-    catch { setCopyState('error'); }
-    window.setTimeout(() => setCopyState('idle'), 2500);
   }
 
   function downloadQR() {
@@ -164,30 +149,6 @@ export function CheckoutPage() {
         )}
       </section>
 
-      {/* ── Storefront link (existing) ── */}
-      {storefrontUrl && (
-        <section className="card space-y-3" aria-labelledby="storefront-section-title">
-          <h2 id="storefront-section-title" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Product storefront URL
-          </h2>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <code className="min-w-0 flex-1 rounded-ctrl border border-border dark:border-slate-700 bg-surface-subtle dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300 break-all select-all">
-              {storefrontUrl}
-            </code>
-            <div className="flex shrink-0 gap-2">
-              <button type="button" className="btn-secondary text-sm" onClick={copyStoreLink} aria-live="polite">
-                {copyState === 'copied' ? '✓ Copied' : copyState === 'error' ? 'Copy failed' : 'Copy'}
-              </button>
-              <a href={storefrontUrl} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm whitespace-nowrap">
-                Open storefront
-              </a>
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Direct link to browse and purchase products from your store.
-          </p>
-        </section>
-      )}
 
       {/* ── How it works ── */}
       <section className="card space-y-4" aria-labelledby="how-it-works-title">
