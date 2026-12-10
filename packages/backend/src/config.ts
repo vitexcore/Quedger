@@ -102,6 +102,13 @@ export const config = {
   aiModel: optional('AI_MODEL', 'google/gemini-3.8-flash'),
   // Max tokens per response (controls cost and latency)
   aiMaxTokens: optionalInt('AI_MAX_TOKENS', 1024),
+
+  // Email — Resend (https://resend.com). Required for password reset emails.
+  // Key format: re_... Keep server-side only. Without this key, reset codes are
+  // printed to the console in development and the endpoint returns 503 in production.
+  emailApiKey: process.env['EMAIL_API_KEY'] ?? null,
+  // From address for transactional emails. Must be a verified domain/address in Resend.
+  emailFrom: optional('EMAIL_FROM', 'Quedger <noreply@quedger.app>'),
 } as const;
 
 if (!['development', 'test', 'production'].includes(config.env)) {

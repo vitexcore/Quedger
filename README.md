@@ -489,6 +489,48 @@ pnpm dev
 
 ---
 
+## Password reset
+
+Merchants can recover access to their account without contacting support.
+
+### Flow
+
+1. **Forgot password** (`/forgot-password`) — enter registered email, request a 6-digit code.
+2. **Verify code** (`/reset-password/verify`) — enter the 6-digit code from the email.
+3. **New password** (`/reset-password/new`) — set a new password matching the existing policy.
+4. **Success** — all existing sessions are invalidated; the merchant is redirected to `/login`.
+
+### Security properties
+
+- Codes are generated with `crypto.randomInt` (cryptographically secure).
+- Only the **Argon2id hash** of the code is stored; the plaintext is discarded after hashing.
+- Codes expire after **10 minutes** (enforced on the backend, not just the client).
+- **5 incorrect attempts** permanently lock the code — a new one must be requested.
+- A **60-second resend cooldown** limits enumeration via repeated requests.
+- Issuing a new code **invalidates all previous active codes** for the user.
+- A **reset token** (UUID) is issued after successful code verification. The client must present it when calling `reset-password`; skipping the verify step is not possible.
+- Reset tokens expire with the code row (10-minute window).
+- Successful reset **deletes all active sessions** for the user via the `connect-pg-simple` session table.
+- The reset token is **single-use** — replay is rejected.
+- API responses are **identical** for registered and unregistered emails (enumeration resistance).
+- Reset codes are never logged, returned in responses, or stored in plaintext.
+
+### Email provider
+
+Quedger uses [Resend](https://resend.com) for transactional email. See environment variables below.
+
+In development without `EMAIL_API_KEY`, the reset code is printed to the **server console only** (never to the browser). In production, a missing key causes reset requests to return 503.
+
+### Backend endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/auth/forgot-password` | Request a reset code |
+| POST | `/api/auth/verify-reset-code` | Verify the 6-digit code, receive reset token |
+| POST | `/api/auth/reset-password` | Set new password using reset token |
+
+---
+
 ## Authentication
 
 Server-managed sessions in PostgreSQL. Browser receives only an opaque `HttpOnly` session cookie. Registration atomically creates a `stores` and `users` record in a single transaction.

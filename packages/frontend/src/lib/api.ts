@@ -219,6 +219,21 @@ export const api = {
       }),
     logout: () => apiFetch<null>('/api/auth/logout', { method: 'POST' }),
     me: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+    forgotPassword: (email: string) =>
+      apiFetch<{ sent: boolean }>('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    verifyResetCode: (email: string, code: string) =>
+      apiFetch<{ resetToken: string }>('/api/auth/verify-reset-code', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
+      }),
+    resetPassword: (email: string, resetToken: string, newPassword: string) =>
+      apiFetch<null>('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, resetToken, newPassword }),
+      }),
   },
 
   store: {

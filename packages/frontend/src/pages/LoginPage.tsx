@@ -88,6 +88,14 @@ export function LoginPage() {
               {fieldErrors.password && (
                 <p id="password-error" className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors.password}</p>
               )}
+              <div className="mt-1 text-right">
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                >
+                  Forgot password?
+                </Link>
+              </div>
             </div>
 
             <button type="submit" className="btn-primary w-full" disabled={loading}>

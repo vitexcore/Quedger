@@ -487,6 +487,29 @@ export interface RestockRecommendations {
   dataCoverageNote: string;
 }
 
+// ---------------------------------------------------------------------------
+// Password reset
+// ---------------------------------------------------------------------------
+
+export interface PasswordResetRequestResult {
+  /** Whether the reset email dispatch was attempted. Always true for non-existent emails. */
+  sent: boolean;
+  /** Resend cooldown in seconds — present when sent=false due to cooldown. */
+  cooldownSeconds?: number;
+}
+
+export interface PasswordResetVerifyResult {
+  valid: boolean;
+  /** Short-lived opaque token to present when calling reset-password. */
+  resetToken?: string;
+  /** Internal reason code — never sent verbatim to the browser. */
+  reason?: 'not_found' | 'expired' | 'invalid' | 'too_many_attempts';
+}
+
+// ---------------------------------------------------------------------------
+// AI Assistant
+// ---------------------------------------------------------------------------
+
 export interface AssistantQuery {
   /** The merchant's natural-language question. Max 1000 characters. */
   question: string;

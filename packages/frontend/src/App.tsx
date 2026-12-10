@@ -4,6 +4,9 @@ import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import { CartProvider } from './lib/cart.js';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx';
+import { VerifyResetCodePage } from './pages/VerifyResetCodePage.tsx';
+import { ResetPasswordPage } from './pages/ResetPasswordPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import { ProductsPage } from './pages/ProductsPage.tsx';
 import { OrdersPage } from './pages/OrdersPage.tsx';
@@ -28,6 +31,9 @@ export default function App() {
         {/* Auth routes — public, no auth required */}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password/verify" element={<VerifyResetCodePage />} />
+        <Route path="/reset-password/new" element={<ResetPasswordPage />} />
 
         {/* Redirect root to dashboard */}
         <Route path="/" element={<Navigate to="/dashboard" replace />} />

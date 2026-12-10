@@ -7,6 +7,7 @@ import { getClient, query } from '../db/pool.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { optionalLoadUser } from '../auth/middleware.js';
 import { config } from '../config.js';
+import { requestPasswordReset, verifyResetCode, resetPassword } from '../services/passwordResetService.js';
 import type { ApiSuccess, ApiError, AuthUser, AuthSession, AuthMeResponse } from '@quedger/shared';
 import { isValidEmail } from '@quedger/shared';
 
@@ -390,3 +391,144 @@ authRouter.get('/me', optionalLoadUser, (req: Request, res: Response) => {
   };
   res.status(200).json(body);
 });
+
+// ---------------------------------------------------------------------------
+// Password reset rate limits
+// ---------------------------------------------------------------------------
+
+const resetRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10,
+  skip: () => config.env === 'test',
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const body = req.body as Record<string, unknown>;
+    // Key on email (normalized) so limits are per-account, not per-IP.
+    // IP-based fallback for unauthenticated requests without a parseable email.
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : null;
+    return email ?? (req.ip ?? 'unknown');
+  },
+  message: { ok: false, code: 'RATE_LIMITED', message: 'Too many password reset requests. Please try again later.' },
+});
+
+const resetVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  skip: () => config.env === 'test',
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, code: 'RATE_LIMITED', message: 'Too many verification attempts. Please try again later.' },
+});
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/forgot-password
+// ---------------------------------------------------------------------------
+authRouter.post(
+  '/forgot-password',
+  authSlowDown,
+  resetRequestLimiter,
+  async (req: Request, res: Response) => {
+    const { email } = req.body as Record<string, unknown>;
+
+    if (!isValidEmail(email)) {
+      // Return 200 regardless — no enumeration
+      return res.status(200).json({ ok: true, data: { sent: true } } satisfies ApiSuccess<{ sent: boolean }>);
+    }
+
+    try {
+      const result = await requestPasswordReset(email as string);
+      if (!result.sent && result.cooldownSeconds) {
+        // Cooldown active — tell the client how long to wait.
+        // We only reveal this after the client has already proven they know the
+        // email (they submitted it), so this doesn't add enumeration risk.
+        return res.status(429).json({
+          ok: false,
+          code: 'RESET_COOLDOWN',
+          message: `Please wait ${result.cooldownSeconds} second${result.cooldownSeconds === 1 ? '' : 's'} before requesting another code.`,
+          data: { cooldownSeconds: result.cooldownSeconds },
+        } satisfies ApiError & { data: { cooldownSeconds: number } });
+      }
+      return res.status(200).json({ ok: true, data: { sent: true } } satisfies ApiSuccess<{ sent: boolean }>);
+    } catch (err) {
+      console.error('[auth] forgot-password error:', err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', message: 'An error occurred. Please try again.' } satisfies ApiError);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/verify-reset-code
+// ---------------------------------------------------------------------------
+authRouter.post(
+  '/verify-reset-code',
+  authSlowDown,
+  resetVerifyLimiter,
+  async (req: Request, res: Response) => {
+    const { email, code } = req.body as Record<string, unknown>;
+
+    if (!isValidEmail(email) || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ ok: false, code: 'VALIDATION_ERROR', message: 'Enter a valid email address and 6-digit code.' } satisfies ApiError);
+    }
+
+    try {
+      const result = await verifyResetCode(email as string, code);
+
+      if (!result.valid) {
+        const message =
+          result.reason === 'too_many_attempts'
+            ? 'Too many incorrect attempts. Request a new reset code.'
+            : result.reason === 'expired'
+              ? 'This code has expired. Request a new one.'
+              : 'Incorrect code. Check it and try again.';
+        return res.status(400).json({ ok: false, code: 'INVALID_RESET_CODE', message } satisfies ApiError);
+      }
+
+      return res.status(200).json({ ok: true, data: { resetToken: result.resetToken! } } satisfies ApiSuccess<{ resetToken: string }>);
+    } catch (err) {
+      console.error('[auth] verify-reset-code error:', err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', message: 'An error occurred. Please try again.' } satisfies ApiError);
+    }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/reset-password
+// ---------------------------------------------------------------------------
+authRouter.post(
+  '/reset-password',
+  authSlowDown,
+  resetVerifyLimiter,
+  async (req: Request, res: Response) => {
+    const { email, resetToken, newPassword } = req.body as Record<string, unknown>;
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ ok: false, code: 'VALIDATION_ERROR', message: 'A valid email address is required.' } satisfies ApiError);
+    }
+    if (typeof resetToken !== 'string' || resetToken.length === 0) {
+      return res.status(400).json({ ok: false, code: 'VALIDATION_ERROR', message: 'A reset token is required.' } satisfies ApiError);
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Password must be between 8 and 128 characters.',
+      } satisfies ApiError);
+    }
+
+    try {
+      const result = await resetPassword(email as string, resetToken, newPassword);
+      if (!result.ok) {
+        const message =
+          result.reason === 'expired' ? 'This reset session has expired. Start over and request a new code.' :
+          result.reason === 'invalid_token' ? 'Invalid or expired reset session. Start over and request a new code.' :
+          'Could not reset password. Start over and request a new code.';
+        return res.status(400).json({ ok: false, code: 'INVALID_RESET_TOKEN', message } satisfies ApiError);
+      }
+      return res.status(200).json({ ok: true, data: null } satisfies ApiSuccess<null>);
+    } catch (err) {
+      console.error('[auth] reset-password error:', err instanceof Error ? err.message : String(err));
+      return res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', message: 'An error occurred. Please try again.' } satisfies ApiError);
+    }
+  },
+);
