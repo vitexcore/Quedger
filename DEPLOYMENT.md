@@ -45,7 +45,7 @@ Set these values in the backend service environment (not in frontend build setti
 | `DB_POOL_MAX` | Blueprint defaults to 5; keep total connections within the database limit across all instances and migration jobs |
 | `SESSION_SECRET` | Unique random value of at least 32 characters; generate with `openssl rand -base64 48` |
 | `CORS_ORIGIN` | Exact HTTPS frontend origin(s), comma-separated, no paths |
-| `CROSS_ORIGIN_COOKIES` | `true` when the browser calls the Render API directly from a separate Vercel origin; `false` when `/api` is proxied through the Vercel frontend origin |
+| `CROSS_ORIGIN_COOKIES` | `false` for the default Vercel `/api` proxy (SameSite=Lax session/CSRF cookies). Set `true` only when the browser calls the Render API origin directly |
 | `PAYSTACK_CALLBACK_URL` | `https://<render-api-host>/api/checkout/paystack/callback` |
 | `PAYSTACK_SECRET_KEY` | Test secret key (`sk_test_...`) required for merchant subaccount onboarding and checkout; live keys are rejected |
 | `PAYSTACK_SUBACCOUNTS_REQUIRED` | `true` in production (default); set `true` in test environments to exercise merchant bank onboarding |
@@ -68,13 +68,16 @@ Before changing or rolling back a deployed schema, confirm that the previous app
 
 After deployment:
 
-1. Confirm `/health` returns HTTP 200 and `services.database` is `ok`.
-2. Confirm the frontend loads from HTTPS and API requests target the configured HTTPS backend origin.
+1. Confirm `/health` returns HTTP 200 and `services.database` is `ok` on both the Render URL and the Vercel `/health` rewrite.
+2. Confirm the frontend loads from HTTPS and API requests use same-origin `/api` (or the configured HTTPS backend origin when `VITE_API_URL` is set).
 3. Confirm a plaintext request to an application route is rejected and the HTTPS response has HSTS/security headers. `/health` is intentionally exempt from the HTTPS gate for Render's private readiness probe and contains no secrets or customer data.
-4. Register a synthetic merchant, sign in, create a synthetic product, and confirm store isolation with a second account.
-5. If testing checkout, use Paystack test credentials. Verify that the test subaccount is active and verified in Paystack, then verify payment through the backend webhook. Browser redirects are not payment evidence.
-6. Confirm no secret value appears in the frontend bundle, responses, or logs. Keep secrets in the platform settings and rotate any value accidentally exposed.
-7. Confirm database backups and a restore procedure before storing valuable data.
+4. Confirm login and registration return auth JSON (401/400/201), never a generic `500` `An unexpected error occurred.` caused by CORS middleware. Unknown `Origin` values must omit CORS headers without aborting the request.
+5. Register a synthetic merchant, sign in, create a synthetic product, and confirm store isolation with a second account.
+6. After deploying the proxy cookie fix, set Render `CROSS_ORIGIN_COOKIES=false` (Blueprint default) unless the browser calls Render directly. Existing Render services keep the previous env value until it is changed manually.
+7. If testing checkout, use Paystack test credentials. Verify that the test subaccount is active and verified in Paystack, then verify payment through the backend webhook. Browser redirects are not payment evidence.
+8. Confirm no secret value appears in the frontend bundle, responses, or logs. Keep secrets in the platform settings and rotate any value accidentally exposed.
+9. Confirm database backups and a restore procedure before storing valuable data.
+10. Ensure `CORS_ORIGIN` lists every browser-facing frontend origin that calls the API directly (exact HTTPS origins, comma-separated). Preview aliases that only use the Vercel `/api` rewrite do not need to be listed after the CORS non-throwing fix, because same-origin proxied responses do not require `Access-Control-Allow-Origin`.
 
 ## Release blockers and limits
 

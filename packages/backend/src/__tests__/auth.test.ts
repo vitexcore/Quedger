@@ -158,6 +158,7 @@ describe('POST /api/auth/register', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.ok).toBe(false);
+    expect(res.body.code).toBe('CONFLICT');
     // Generic message — should NOT say "email already exists"
     expect(res.body.message).not.toMatch(/already exists|duplicate|in use/i);
   });
@@ -703,5 +704,83 @@ describe('CSRF protection', () => {
     expect(loginRes.body.data.user.email).toBe(email);
     // Response must include CORS headers for the cross-origin browser response
     expect(loginRes.headers['access-control-allow-origin']).toBe('https://quedger.vercel.app');
+  });
+
+  // Regression: Vercel preview/alias hosts forward an Origin that is not in
+  // CORS_ORIGIN. Throwing from the CORS callback used to become a production
+  // 500 ("An unexpected error occurred.") on login/register. Unknown origins
+  // must omit ACAO headers but still reach the auth handlers.
+  it('does not 500 login/register when Origin is unknown (Vercel proxy alias)', async () => {
+    const previewOrigin = 'https://quedger-git-main-example.vercel.app';
+    const email = uniqueEmail();
+
+    const csrfRes = await request(app)
+      .get('/api/auth/csrf-token')
+      .set('Origin', previewOrigin);
+    expect(csrfRes.status).toBe(200);
+    expect(csrfRes.body.ok).toBe(true);
+    expect(csrfRes.headers['access-control-allow-origin']).toBeUndefined();
+    const regToken = csrfRes.body.data?.token as string;
+    const regCookies = extractCookies(csrfRes);
+
+    const registerRes = await request(app)
+      .post('/api/auth/register')
+      .set('Cookie', regCookies)
+      .set('x-csrf-token', regToken)
+      .set('Origin', previewOrigin)
+      .send({ email, password: 'TestPass123!', storeName: 'Preview Alias Store' });
+
+    expect(registerRes.status).toBe(201);
+    expect(registerRes.body.ok).toBe(true);
+    expect(registerRes.body.data.user.email).toBe(email);
+    expect(registerRes.headers['access-control-allow-origin']).toBeUndefined();
+    expect(registerRes.body.code).toBeUndefined();
+
+    // Bind the next CSRF token to the post-register session cookie. Fetching a
+    // token without that cookie uses the anonymous identifier and fails CSRF
+    // validation once the session cookie is sent on login.
+    const sessionAfterRegister = mergeCookies(regCookies, extractCookies(registerRes));
+    const loginCsrf = await request(app)
+      .get('/api/auth/csrf-token')
+      .set('Cookie', sessionAfterRegister)
+      .set('Origin', previewOrigin);
+    expect(loginCsrf.status).toBe(200);
+    const loginToken = loginCsrf.body.data?.token as string;
+    const loginCookies = mergeCookies(sessionAfterRegister, extractCookies(loginCsrf));
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', loginCookies)
+      .set('x-csrf-token', loginToken)
+      .set('Origin', previewOrigin)
+      .send({ email, password: 'TestPass123!' });
+
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.ok).toBe(true);
+    expect(loginRes.body.message).not.toBe('An unexpected error occurred.');
+    expect(loginRes.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('returns 401 for invalid credentials even when Origin is unknown', async () => {
+    const previewOrigin = 'https://quedger-git-main-example.vercel.app';
+    const csrfRes = await request(app)
+      .get('/api/auth/csrf-token')
+      .set('Origin', previewOrigin);
+    const token = csrfRes.body.data?.token as string;
+    const cookies = extractCookies(csrfRes);
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .set('Cookie', cookies)
+      .set('x-csrf-token', token)
+      .set('Origin', previewOrigin)
+      .send({ email: 'nobody@example.com', password: 'wrong-password' });
+
+    expect(loginRes.status).toBe(401);
+    expect(loginRes.body).toMatchObject({
+      ok: false,
+      code: 'INVALID_CREDENTIALS',
+      message: 'Invalid email or password.',
+    });
   });
 });

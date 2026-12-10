@@ -21,7 +21,9 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: CROSS_ORIGIN_COOKIES
-        value: "true"
+        # false: Vercel proxies /api through the frontend origin (SameSite=Lax).
+        # Set true only when the browser calls the Render API origin directly.
+        value: "false"
       - key: ANALYTICS_TIMEZONE
         value: Africa/Lagos
       - key: PAYSTACK_SUBACCOUNTS_REQUIRED

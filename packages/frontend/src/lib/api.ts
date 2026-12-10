@@ -118,6 +118,15 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<Api
         credentials: 'include',
       });
 
+      const contentType = response.headers.get('content-type') ?? '';
+      if (!contentType.includes('application/json')) {
+        return {
+          ok: false,
+          code: 'NETWORK_ERROR',
+          message: 'The server returned an unexpected response. Please try again.',
+        };
+      }
+
       const data = (await response.json()) as ApiResponse<T>;
       return data;
     } catch {

@@ -156,7 +156,9 @@ authRouter.post(
       const errors: string[] = [];
 
       if (config.paystackSubaccountsRequired) {
-        if (typeof bankCode !== 'string' || !/^\d{2,10}$/.test(bankCode)) {
+        // Paystack bank codes are mostly numeric but include alphanumeric values
+        // such as "035A", "MFB50094", and "FC40163". Reject only empty/odd shapes.
+        if (typeof bankCode !== 'string' || !/^[A-Za-z0-9]{2,12}$/.test(bankCode)) {
           errors.push('Select a valid bank.');
         }
         if (typeof accountNumber !== 'string' || !/^\d{10}$/.test(accountNumber)) {
@@ -186,10 +188,10 @@ authRouter.post(
       // --- Check for existing email ---
       const existing = await query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
       if (existing.rows.length > 0) {
-        // Generic message to avoid revealing which field caused the conflict
+        // Generic message to avoid revealing whether the email already exists.
         const body: ApiError = {
           ok: false,
-          code: 'VALIDATION_ERROR',
+          code: 'CONFLICT',
           message: 'Could not create account. Please check your details and try again.',
         };
         return res.status(409).json(body);

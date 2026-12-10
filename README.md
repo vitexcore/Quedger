@@ -457,8 +457,8 @@ pnpm dev
 | `SESSION_SECRET` | ✅ | Min 32-char random string |
 | `NODE_ENV` | — | `development` / `test` / `production` |
 | `PORT` | — | Backend port (default: `3001`) |
-| `CORS_ORIGIN` | — | Allowed frontend origin(s), comma-separated (default: `https://quedger.vercel.app`) |
-| `CROSS_ORIGIN_COOKIES` | — | Set true when the browser calls a separate HTTPS API origin directly; leave false when Vercel proxies `/api` through the frontend origin |
+| `CORS_ORIGIN` | — | Allowed frontend origin(s), comma-separated (default: `https://quedger.vercel.app`). Only listed origins receive CORS response headers. Unknown origins omit those headers and must not abort the request. |
+| `CROSS_ORIGIN_COOKIES` | — | Set `true` only when the browser calls a separate HTTPS API origin directly (`SameSite=None`). Leave `false` (Blueprint default) when Vercel proxies `/api` through the frontend origin (`SameSite=Lax`). Existing Render services keep the previous value until changed manually. |
 | `DB_SSL` | — | `true` to require TLS (required in production) |
 | `DB_POOL_MAX` | — | Maximum PostgreSQL connections per backend instance (default: `10`) |
 | `VITE_API_URL` | Frontend build | Optional public HTTPS API origin for direct frontend/backend requests. Leave unset when Vercel proxies `/api` to the backend. Never put secrets in `VITE_` variables. |
@@ -492,6 +492,10 @@ pnpm dev
 ## Authentication
 
 Server-managed sessions in PostgreSQL. Browser receives only an opaque `HttpOnly` session cookie. Registration atomically creates a `stores` and `users` record in a single transaction.
+
+Auth error responses use safe codes: `401 INVALID_CREDENTIALS`, `400`/`422`-style `VALIDATION_ERROR`, `409 CONFLICT` for duplicate registration, `403 CSRF_ERROR`, and `500 INTERNAL_ERROR` only for unexpected failures. Production responses never include stack traces or database details; the backend logs method, path, and error code/message without bodies or secrets.
+
+**Production auth CORS note:** Throwing from the CORS origin callback for an unknown `Origin` previously became a generic production `500` (`An unexpected error occurred.`). That also broke CSRF token acquisition through alternate Vercel hostnames (`Could not prepare a secure request…`). The origin callback now uses `callback(null, false)` so those requests reach auth/CSRF handlers; browsers still cannot read cross-origin responses without ACAO.
 
 ### CSRF protection
 
@@ -815,7 +819,7 @@ api.test.ts (5 tests) ✓ first product submission after token fetch
 | Control | Status | Notes |
 |---|---|---|
 | HTTP security headers (helmet) | ✅ | CSP, X-Frame-Options, X-Content-Type-Options |
-| CORS allowlist | ✅ | Only `CORS_ORIGIN` permitted |
+| CORS allowlist | ✅ | Only `CORS_ORIGIN` receives ACAO; unknown Origins continue without CORS headers (no 500) |
 | Request body size limit | ✅ | 100 kB max |
 | Global rate limiting | ✅ | 300 req / 15 min per IP |
 | Auth endpoint rate limiting | ✅ | 20 req / 15 min per IP |

@@ -123,7 +123,12 @@ export function createApp(): express.Application {
   //    browser always includes an Origin on cross-site requests. Passing them
   //    through without CORS headers is correct; the double-submit CSRF token
   //    is the actual protection for state-changing requests.
-  //  - Requests from an unknown Origin are rejected.
+  //  - Unknown Origin values must NOT throw. Throwing turns into a 500 that the
+  //    Vercel same-origin proxy surfaces to the browser as
+  //    "An unexpected error occurred." for login/register. Use callback(null,
+  //    false) so the request continues without ACAO headers: cross-origin
+  //    browsers cannot read the response, while same-origin proxied requests
+  //    (preview aliases, etc.) still reach auth handlers.
   // -------------------------------------------------------------------------
   const allowedOrigins = config.corsOrigin.split(',').map((o) => o.trim());
   if (config.vercelUrl) allowedOrigins.push(`https://${config.vercelUrl}`);
@@ -138,8 +143,9 @@ export function createApp(): express.Application {
         if (!origin) return callback(null, false);
         // Known allowed origin — set CORS response headers.
         if (allowedOrigins.includes(origin)) return callback(null, true);
-        // Unknown origin — reject.
-        callback(new Error('Not allowed by CORS'));
+        // Unknown origin — omit CORS headers; do not abort the request with an
+        // Error (that becomes a user-visible 500 through the Vercel proxy).
+        return callback(null, false);
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -263,16 +269,27 @@ export function createApp(): express.Application {
   // -------------------------------------------------------------------------
   // Global error handler — NEVER exposes stack traces or internal details
   // -------------------------------------------------------------------------
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    // Log the real error internally with sufficient detail for debugging
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    // Log the real error internally with enough context to diagnose failures.
+    // Never log bodies, cookies, Authorization, or other secrets.
     const message = err instanceof Error ? err.message : String(err);
-    console.error('[error]', message);
+    const errCode = err instanceof Error ? (err as { code?: string }).code : undefined;
+    const errStatus = err instanceof Error ? (err as { status?: number; statusCode?: number }).status
+      ?? (err as { statusCode?: number }).statusCode
+      : undefined;
+    console.error(
+      '[error]',
+      `${req.method} ${req.path}`,
+      message,
+      errCode ? `(code=${errCode})` : '',
+      typeof errStatus === 'number' ? `(status=${errStatus})` : '',
+    );
 
     // CSRF errors — return 403 with a clear, user-friendly message.
     // csrf-csrf generates errors via http-errors with code EBADCSRFTOKEN.
     // The error message from the library is "invalid csrf token" (lowercase).
     const isCsrfError =
-      (err instanceof Error && (err as { code?: string }).code === 'EBADCSRFTOKEN') ||
+      errCode === 'EBADCSRFTOKEN' ||
       (err instanceof Error && err.message.toLowerCase().includes('invalid csrf token'));
 
     if (isCsrfError) {
@@ -282,6 +299,40 @@ export function createApp(): express.Application {
         message: 'CSRF token validation failed. Please refresh the page and try again.',
       };
       return res.status(403).json(body);
+    }
+
+    // Legacy CORS rejection path (callback(new Error(...))). Prefer callback(null,
+    // false) above so this is defense-in-depth only.
+    if (err instanceof Error && /not allowed by cors/i.test(err.message)) {
+      const body: ApiError = {
+        ok: false,
+        code: 'CORS_ERROR',
+        message: 'This origin is not allowed to access the API.',
+      };
+      return res.status(403).json(body);
+    }
+
+    // Malformed JSON bodies from express.json()
+    const isJsonParseError =
+      (err instanceof SyntaxError && 'body' in err) ||
+      errCode === 'entity.parse.failed';
+    if (isJsonParseError) {
+      const body: ApiError = {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Request body must be valid JSON.',
+      };
+      return res.status(400).json(body);
+    }
+
+    // http-errors and similar carry an explicit status — honour safe 4xx codes.
+    if (typeof errStatus === 'number' && errStatus >= 400 && errStatus < 500) {
+      const body: ApiError = {
+        ok: false,
+        code: errStatus === 403 ? 'FORBIDDEN' : 'VALIDATION_ERROR',
+        message: config.env !== 'production' ? message : 'The request could not be completed.',
+      };
+      return res.status(errStatus).json(body);
     }
 
     if (config.env !== 'production') {
