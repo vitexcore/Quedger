@@ -1,48 +1,208 @@
-import { useState, useEffect, useCallback, type FormEvent } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+/**
+ * StorefrontPage — direct shopping and in-page checkout for /store/:storeSlug.
+ *
+ * Customer flow:
+ *   1. Land on /store/:storeSlug
+ *   2. Products load immediately — searchable catalogue
+ *   3. Add to cart, adjust quantities
+ *   4. Click "Proceed to Payment" — order created server-side
+ *   5. Payment screen appears inline (test confirm or Paystack)
+ *   6. Success shown inline
+ *
+ * Security:
+ *  - No login required for customers
+ *  - Prices and totals always calculated on the backend
+ *  - isTestMode sourced from server response only
+ */
+
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  type FormEvent,
+} from 'react';
+import { useParams } from 'react-router-dom';
+import { v4 as uuidv4 } from 'uuid';
+import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../lib/api.js';
 import { useCart } from '../lib/cart.js';
-import { formatCurrency, formatDate } from '../lib/currency.js';
-import { LoadingSpinner } from '../components/ui/EmptyState.js';
+import { formatCurrency } from '../lib/currency.js';
 import { ThemeToggle } from '../components/ui/ThemeToggle.js';
-import { Modal } from '../components/ui/Modal.js';
-import type { StorefrontProduct, StorefrontInfo } from '@quedger/shared';
+import { LoadingSpinner } from '../components/ui/EmptyState.js';
+import type { StorefrontProduct, StorefrontInfo, PaymentStatusResponse } from '@quedger/shared';
+
+const POLL_INTERVAL_MS = 3_000;
+const SLOW_POLL_MS = 15_000;
+const STOP_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+
+type Screen = 'shop' | 'cart' | 'payment' | 'success';
+
+function isTerminal(s: string) {
+  return ['paid', 'failed', 'expired', 'cancelled'].includes(s);
+}
 
 export function StorefrontPage() {
   const { storeSlug } = useParams<{ storeSlug: string }>();
-  const navigate = useNavigate();
-  const { addItem, itemCount, displayTotalCents, state: cartState } = useCart();
 
   const [store, setStore] = useState<StorefrontInfo | null>(null);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [storeLoading, setStoreLoading] = useState(true);
+
+  const [screen, setScreen] = useState<Screen>('shop');
+  const [paymentToken, setPaymentToken] = useState<string | null>(null);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatusResponse | null>(null);
+
+  // Load store info on mount
+  useEffect(() => {
+    if (!storeSlug) { setStoreError('Invalid store.'); setStoreLoading(false); return; }
+    api.storefront.getStore(storeSlug).then((res) => {
+      if (res.ok) setStore(res.data);
+      else setStoreError(res.message);
+      setStoreLoading(false);
+    });
+  }, [storeSlug]);
+
+  const handleOrderCreated = useCallback((token: string) => {
+    setPaymentToken(token);
+    setScreen('payment');
+  }, []);
+
+  const handlePaymentConfirmed = useCallback((status: PaymentStatusResponse) => {
+    setPaymentStatus(status);
+    setScreen('success');
+  }, []);
+
+  const handleStartOver = useCallback(() => {
+    setPaymentToken(null);
+    setPaymentStatus(null);
+    setScreen('shop');
+  }, []);
+
+  if (storeLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center">
+        <LoadingSpinner label="Loading store…" />
+      </div>
+    );
+  }
+
+  if (storeError || !store || !storeSlug) {
+    return (
+      <main id="main-content" className="min-h-screen bg-slate-50 dark:bg-slate-900 flex items-center justify-center p-4">
+        <div className="card max-w-sm w-full text-center space-y-3">
+          <BoxIcon className="mx-auto h-12 w-12 text-slate-200 dark:text-slate-700" />
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Store not found</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{storeError ?? 'This store could not be loaded.'}</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
+      <header className="sticky top-0 z-30 bg-white dark:bg-slate-800 border-b border-border dark:border-slate-700 shadow-sm">
+        <div className="mx-auto max-w-4xl px-4 sm:px-6 flex items-center justify-between h-14">
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{store.name}</h1>
+            {store.description && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate hidden sm:block">{store.description}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" className="mx-auto max-w-4xl px-4 sm:px-6 py-6">
+        <div className="mb-5 rounded-lg border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <strong>Paystack test mode.</strong> No real funds will be transferred.
+        </div>
+
+        {screen === 'shop' && (
+          <ShopScreen
+            store={store}
+            storeSlug={storeSlug}
+            onCartOpen={() => setScreen('cart')}
+            onOrderCreated={handleOrderCreated}
+          />
+        )}
+
+        {screen === 'cart' && (
+          <CartScreen
+            store={store}
+            storeSlug={storeSlug}
+            onBack={() => setScreen('shop')}
+            onOrderCreated={handleOrderCreated}
+          />
+        )}
+
+        {screen === 'payment' && paymentToken && (
+          <PaymentScreen
+            paymentToken={paymentToken}
+            onConfirmed={handlePaymentConfirmed}
+            onStartOver={handleStartOver}
+          />
+        )}
+
+        {screen === 'success' && paymentStatus && (
+          <SuccessScreen
+            paymentStatus={paymentStatus}
+            storeName={store.name}
+            onStartOver={handleStartOver}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shop screen — product grid + desktop sidebar cart
+// ---------------------------------------------------------------------------
+interface ShopScreenProps {
+  store: StorefrontInfo;
+  storeSlug: string;
+  onCartOpen: () => void;
+  onOrderCreated: (token: string) => void;
+}
+
+function ShopScreen({ store, storeSlug, onCartOpen }: ShopScreenProps) {
+  const { addItem, decrement, state: cartState, itemCount, displayTotalCents } = useCart();
+
   const [products, setProducts] = useState<StorefrontProduct[]>([]);
-  const [meta, setMeta] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
-  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalProducts, setTotalProducts] = useState(0);
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
-  const [contactOpen, setContactOpen] = useState(false);
-  const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'ready' | 'unavailable'>('idle');
+
+  useEffect(() => {
+    const t = setTimeout(() => { setDebouncedSearch(search); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const load = useCallback(async () => {
-    if (!storeSlug) return;
     setLoading(true);
     setError(null);
-    const res = await api.storefront.getProducts(storeSlug, { page, pageSize: 20 });
+    const res = await api.storefront.getProducts(storeSlug, { page, pageSize: 20, search: debouncedSearch || undefined });
     if (res.ok) {
-      setStore(res.data.store);
       setProducts(res.data.products);
-      setMeta(res.data.meta);
+      setTotalPages(res.data.meta.totalPages);
+      setTotalProducts(res.data.meta.total);
     } else {
       setError(res.message);
     }
     setLoading(false);
-  }, [storeSlug, page]);
+  }, [storeSlug, page, debouncedSearch]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
-  const handleAddToCart = useCallback((product: StorefrontProduct) => {
-    if (!storeSlug) return;
+  const handleAdd = useCallback((product: StorefrontProduct) => {
     addItem(product, storeSlug);
     setAddedIds((prev) => {
       const next = new Set(prev);
@@ -52,204 +212,105 @@ export function StorefrontPage() {
     });
   }, [addItem, storeSlug]);
 
-  const cartCurrency = cartState.items[0]?.currency ?? store?.defaultCurrency ?? 'NGN';
-
-  function requestNewsletter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!store?.contactEmail) {
-      setNewsletterStatus('unavailable');
-      return;
-    }
-    const subject = `Newsletter signup request for ${store.name}`;
-    const body = `Please add ${newsletterEmail.trim()} to the ${store.name} newsletter.`;
-    window.location.href = `mailto:${encodeURIComponent(store.contactEmail)}?${new URLSearchParams({ subject, body })}`;
-    setNewsletterStatus('ready');
-    setNewsletterEmail('');
-  }
+  const currency = cartState.items[0]?.currency ?? store.defaultCurrency;
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
-      <header className="sticky top-0 z-10 bg-white dark:bg-slate-800 border-b border-border dark:border-slate-700 shadow-sm">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6 flex items-center justify-between h-16">
-          <div>
-            {store && (
-              <>
-                <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">{store.name}</h1>
-                {store.description && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block truncate max-w-xs">{store.description}</p>
-                )}
-              </>
-            )}
-            {!store && <div className="h-5 w-32 bg-slate-200 dark:bg-slate-700 rounded animate-pulse" />}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={() => navigate(`/store/${storeSlug}/checkout`)}
-              disabled={itemCount === 0}
-              className="relative flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
-              aria-label={`View cart, ${itemCount} item${itemCount !== 1 ? 's' : ''}`}
-            >
-              <CartIcon className="h-5 w-5" />
-              <span className="hidden sm:inline">Cart</span>
-              {itemCount > 0 && (
-                <span className="flex items-center gap-1">
-                  <span aria-hidden="true">·</span>
-                  <span>{formatCurrency(displayTotalCents, cartCurrency)}</span>
-                </span>
-              )}
-              {itemCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-400 text-xs font-bold text-slate-900">
-                  {itemCount}
-                </span>
-              )}
-            </button>
-          </div>
+    <div className="lg:grid lg:grid-cols-[1fr_300px] lg:gap-6 lg:items-start">
+      {/* Product catalogue */}
+      <div className="space-y-5">
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            type="search"
+            placeholder="Search products…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input pl-9 w-full"
+            aria-label="Search products"
+          />
         </div>
-      </header>
 
-      <main id="main-content" className="mx-auto max-w-5xl px-4 sm:px-6 py-8">
         {error && (
-          <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 mb-6 text-sm text-red-700 dark:text-red-300" role="alert">
-            {error}
-            <button onClick={load} className="ml-3 underline font-medium">Retry</button>
+          <div role="alert" className="rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+            {error} <button onClick={load} className="ml-2 underline">Retry</button>
           </div>
         )}
 
         {loading && <LoadingSpinner label="Loading products…" />}
 
         {!loading && !error && products.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <BoxIcon className="h-12 w-12 text-slate-200 dark:text-slate-700 mb-4" />
-            <h2 className="text-lg font-semibold text-slate-700 dark:text-slate-300">No products available</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">This store has no products available for purchase right now.</p>
+          <div className="flex flex-col items-center justify-center py-16 text-center">
+            <BoxIcon className="h-12 w-12 text-slate-200 dark:text-slate-700 mb-3" />
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              {debouncedSearch ? `No products match "${debouncedSearch}"` : 'No products available'}
+            </p>
+            {debouncedSearch && (
+              <button onClick={() => setSearch('')} className="mt-2 text-xs text-brand-600 dark:text-brand-400 hover:underline">
+                Clear search
+              </button>
+            )}
           </div>
         )}
 
         {!loading && products.length > 0 && (
           <>
-            <div className="mb-4 flex items-center justify-between">
-              <p className="text-sm text-slate-500 dark:text-slate-400">{meta.total} product{meta.total !== 1 ? 's' : ''} available</p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {products.map((product) => (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {debouncedSearch
+                ? `${totalProducts} result${totalProducts !== 1 ? 's' : ''} for "${debouncedSearch}"`
+                : `${totalProducts} product${totalProducts !== 1 ? 's' : ''} available`}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {products.map((p) => (
                 <ProductCard
-                  key={product.id}
-                  product={product}
-                  justAdded={addedIds.has(product.id)}
-                  onAddToCart={() => handleAddToCart(product)}
+                  key={p.id}
+                  product={p}
+                  justAdded={addedIds.has(p.id)}
+                  quantityInCart={cartState.items.find((i) => i.productId === p.id)?.quantity ?? 0}
+                  onAdd={() => handleAdd(p)}
+                  onDecrement={() => decrement(p.id)}
                 />
               ))}
             </div>
-
-            {meta.totalPages > 1 && (
-              <div className="mt-8 flex justify-center gap-2">
-                <button
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                  className="rounded-lg border border-border dark:border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
-                >
+            {totalPages > 1 && (
+              <div className="flex items-center justify-center gap-2 pt-2">
+                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
+                  className="rounded-lg border border-border dark:border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40">
                   Previous
                 </button>
-                <span className="flex items-center px-3 text-sm text-slate-500 dark:text-slate-400">
-                  Page {meta.page} of {meta.totalPages}
-                </span>
-                <button
-                  onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
-                  disabled={page === meta.totalPages}
-                  className="rounded-lg border border-border dark:border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
-                >
+                <span className="text-sm text-slate-500 dark:text-slate-400">{page} / {totalPages}</span>
+                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}
+                  className="rounded-lg border border-border dark:border-slate-700 px-3 py-1.5 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40">
                   Next
                 </button>
               </div>
             )}
-
-            <section className="mt-12 border-t border-border pt-8 dark:border-slate-700" aria-labelledby="store-faq-title">
-              <h2 id="store-faq-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">Common questions</h2>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <details className="faq-item">
-                  <summary>When is an order confirmed?</summary>
-                  <p>Your order is confirmed as soon as Paystack confirms your payment.</p>
-                </details>
-                <details className="faq-item">
-                  <summary>Are these real payments?</summary>
-                  <p>Paystack test mode is active. No real funds are transferred.</p>
-                </details>
-                <details className="faq-item">
-                  <summary>What if an item becomes unavailable?</summary>
-                  <p>Availability is checked when you place the order. If the order cannot be created, review your cart and try again.</p>
-                </details>
-                <details className="faq-item">
-                  <summary>How do I contact this merchant?</summary>
-                  <p>{store?.contactEmail ? `Use the Contact button to email ${store.name} about your order or a product.` : 'This store has not published a contact email. Use a contact channel supplied directly by the merchant.'}</p>
-                </details>
-              </div>
-            </section>
-
           </>
         )}
+      </div>
 
-        {!loading && !error && (
-          <section className="mt-12 rounded-xl border border-border bg-white p-5 dark:border-slate-700 dark:bg-slate-800 sm:p-6" aria-labelledby="newsletter-title">
-            <div className="max-w-2xl">
-              <h2 id="newsletter-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">Get store updates</h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Request occasional product and store news. Your email app will open a draft addressed to this store; nothing is saved by this website.</p>
-              <form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={requestNewsletter}>
-                <label className="sr-only" htmlFor="newsletter-email">Email address</label>
-                <input
-                  id="newsletter-email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                  className="input"
-                  placeholder="you@example.com"
-                  value={newsletterEmail}
-                  onChange={(event) => { setNewsletterEmail(event.target.value); setNewsletterStatus('idle'); }}
-                />
-                <button type="submit" className="btn-primary shrink-0">Request updates</button>
-              </form>
-              {newsletterStatus === 'ready' && <p className="mt-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">Your email app should open with a request. Send it there to complete signup.</p>}
-              {newsletterStatus === 'unavailable' && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300" role="status">This store has not configured a public contact address, so newsletter requests are unavailable.</p>}
-            </div>
-          </section>
-        )}
-      </main>
+      {/* Desktop cart sidebar */}
+      <aside className="hidden lg:block">
+        <DesktopCartSidebar
+          items={cartState.items}
+          currency={currency}
+          displayTotalCents={displayTotalCents}
+          onDecrement={decrement}
+          onAdd={handleAdd}
+          products={products}
+          onCheckout={onCartOpen}
+        />
+      </aside>
 
-      <button
-        type="button"
-        onClick={() => setContactOpen(true)}
-        className="btn-primary fixed bottom-24 right-4 z-20 shadow-card-hover print:hidden sm:bottom-6 sm:right-6"
-        aria-label={`Contact ${store?.name ?? 'this store'}`}
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
-        </svg>
-        Contact
-      </button>
-      <Modal open={contactOpen} onClose={() => setContactOpen(false)} title={`Contact ${store?.name ?? 'this store'}`} size="sm">
-        {store?.contactEmail ? (
-          <div>
-            <p className="text-sm text-slate-600 dark:text-slate-300">For product or order questions, email this store:</p>
-            <a className="mt-3 inline-flex break-all font-medium text-brand-700 underline hover:text-brand-800 dark:text-brand-300 dark:hover:text-brand-200" href={`mailto:${encodeURIComponent(store.contactEmail)}`}>
-              {store.contactEmail}
-            </a>
-          </div>
-        ) : (
-          <p className="text-sm text-slate-600 dark:text-slate-300">This store has not published a contact email yet. Please use a contact channel provided directly by the merchant.</p>
-        )}
-      </Modal>
-
+      {/* Mobile sticky footer */}
       {itemCount > 0 && (
-        <div className="fixed bottom-4 left-0 right-0 flex justify-center px-4 sm:hidden">
-          <button
-            onClick={() => navigate(`/store/${storeSlug}/checkout`)}
-            className="w-full max-w-sm rounded-xl bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-lg hover:bg-brand-700 transition-colors"
-          >
-            Proceed to Checkout · {formatCurrency(displayTotalCents, cartCurrency)} ({itemCount} item{itemCount !== 1 ? 's' : ''})
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-border dark:border-slate-700 px-4 py-3 z-20 shadow-lg">
+          <button type="button" onClick={onCartOpen}
+            className="btn-primary w-full flex items-center justify-between py-3">
+            <span className="flex items-center gap-2">
+              <CartIcon className="h-5 w-5" />
+              <span>View Cart ({itemCount} item{itemCount !== 1 ? 's' : ''})</span>
+            </span>
+            <span className="font-bold">{formatCurrency(displayTotalCents, currency)}</span>
           </button>
         </div>
       )}
@@ -257,83 +318,589 @@ export function StorefrontPage() {
   );
 }
 
-function ProductCard({
-  product,
-  justAdded,
-  onAddToCart,
-}: {
+// ---------------------------------------------------------------------------
+// Desktop cart sidebar
+// ---------------------------------------------------------------------------
+interface DesktopCartSidebarProps {
+  items: Array<{ productId: string; name: string; priceCents: number; currency: string; quantity: number; imageUrl: string | null; maxStock: number }>;
+  currency: string;
+  displayTotalCents: number;
+  onDecrement: (id: string) => void;
+  onAdd: (p: StorefrontProduct) => void;
+  products: StorefrontProduct[];
+  onCheckout: () => void;
+}
+
+function DesktopCartSidebar({ items, currency, displayTotalCents, onDecrement, onAdd, products, onCheckout }: DesktopCartSidebarProps) {
+  const itemCount = items.reduce((s, i) => s + i.quantity, 0);
+  return (
+    <div className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden sticky top-20">
+      <div className="px-4 py-3 border-b border-border dark:border-slate-700">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Cart {itemCount > 0 ? `(${itemCount})` : ''}
+        </h2>
+      </div>
+      {items.length === 0 ? (
+        <div className="px-4 py-8 text-center">
+          <CartIcon className="mx-auto h-8 w-8 text-slate-200 dark:text-slate-700 mb-2" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">Add products to your cart.</p>
+        </div>
+      ) : (
+        <>
+          <ul className="divide-y divide-border dark:divide-slate-700 max-h-72 overflow-y-auto">
+            {items.map((item) => {
+              const product = products.find((p) => p.id === item.productId);
+              return (
+                <li key={item.productId} className="flex items-center gap-2 px-4 py-3">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">{item.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{formatCurrency(item.priceCents, item.currency)}</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button type="button" onClick={() => onDecrement(item.productId)}
+                      className="flex h-6 w-6 items-center justify-center rounded border border-border dark:border-slate-600 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                      aria-label={`Decrease ${item.name}`}>−</button>
+                    <span className="w-5 text-center text-xs font-medium text-slate-900 dark:text-slate-100">{item.quantity}</span>
+                    <button type="button" onClick={() => product && onAdd(product)} disabled={!product || item.quantity >= item.maxStock}
+                      className="flex h-6 w-6 items-center justify-center rounded border border-border dark:border-slate-600 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-30"
+                      aria-label={`Increase ${item.name}`}>+</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="px-4 py-3 border-t border-border dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 space-y-3">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Subtotal</span>
+              <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{formatCurrency(displayTotalCents, currency)}</span>
+            </div>
+            <button type="button" onClick={onCheckout} className="w-full btn-primary text-sm py-2.5">
+              Proceed to Payment
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cart + checkout form screen
+// ---------------------------------------------------------------------------
+interface CartScreenProps {
+  store: StorefrontInfo;
+  storeSlug: string;
+  onBack: () => void;
+  onOrderCreated: (token: string) => void;
+}
+
+function CartScreen({ store, storeSlug, onBack, onOrderCreated }: CartScreenProps) {
+  const { state: cartState, removeItem, increment, decrement, clearCart } = useCart();
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
+  const currency = cartState.items[0]?.currency ?? store.defaultCurrency;
+  const displayTotal = cartState.items.reduce((s, i) => s + i.priceCents * i.quantity, 0);
+
+  const validate = useCallback((): boolean => {
+    const errors: Record<string, string> = {};
+    if (customerName.trim().length > 200) errors['name'] = 'Name must be at most 200 characters.';
+    if (customerEmail.trim() && !/^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(customerEmail.trim())) {
+      errors['email'] = 'Please enter a valid email address.';
+    }
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  }, [customerName, customerEmail]);
+
+  const handleSubmit = useCallback(async (e: FormEvent) => {
+    e.preventDefault();
+    if (submitting || cartState.items.length === 0) return;
+    if (!validate()) return;
+    setSubmitting(true);
+    setError(null);
+
+    const payload = {
+      storeSlug,
+      items: cartState.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+      customerName: customerName.trim() || undefined,
+      customerEmail: customerEmail.trim() || undefined,
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (idempotencyKeyRef.current?.fingerprint !== fingerprint) {
+      idempotencyKeyRef.current = { fingerprint, key: uuidv4() };
+    }
+
+    const res = await api.checkout.createOrder({ idempotencyKey: idempotencyKeyRef.current.key, ...payload });
+    if (res.ok) {
+      clearCart();
+      onOrderCreated(res.data.paymentToken);
+    } else {
+      setError(res.message);
+      setSubmitting(false);
+    }
+  }, [submitting, cartState.items, validate, customerName, customerEmail, storeSlug, clearCart, onOrderCreated]);
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-5">
+      <button type="button" onClick={onBack}
+        className="flex items-center gap-1.5 text-sm text-brand-600 dark:text-brand-400 hover:underline">
+        <BackIcon className="h-4 w-4" /> Continue shopping
+      </button>
+
+      {/* Cart items */}
+      <section aria-label="Cart" className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-border dark:border-slate-700">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Your cart ({cartState.items.reduce((s, i) => s + i.quantity, 0)} item{cartState.items.reduce((s, i) => s + i.quantity, 0) !== 1 ? 's' : ''})
+          </h2>
+        </div>
+
+        {cartState.items.length === 0 ? (
+          <div className="px-5 py-10 text-center">
+            <p className="text-sm text-slate-500 dark:text-slate-400">Your cart is empty.</p>
+            <button type="button" onClick={onBack} className="mt-3 text-sm text-brand-600 dark:text-brand-400 hover:underline">
+              Browse products
+            </button>
+          </div>
+        ) : (
+          <>
+            <ul className="divide-y divide-border dark:divide-slate-700">
+              {cartState.items.map((item) => (
+                <li key={item.productId} className="flex items-center gap-3 px-5 py-4">
+                  <div className="flex-shrink-0 h-12 w-12 rounded-lg bg-slate-100 dark:bg-slate-700 flex items-center justify-center overflow-hidden">
+                    {item.imageUrl
+                      ? <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
+                      : <BoxIcon className="h-6 w-6 text-slate-300 dark:text-slate-500" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{item.name}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{formatCurrency(item.priceCents, item.currency)} each</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => decrement(item.productId)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-border dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm font-bold"
+                      aria-label={`Decrease ${item.name}`}>−</button>
+                    <span className="w-6 text-center text-sm font-medium text-slate-900 dark:text-slate-100">{item.quantity}</span>
+                    <button type="button" onClick={() => increment(item.productId)} disabled={item.quantity >= item.maxStock}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg border border-border dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm font-bold disabled:opacity-30"
+                      aria-label={`Increase ${item.name}`}>+</button>
+                  </div>
+                  <div className="text-right min-w-[5rem]">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {formatCurrency(item.priceCents * item.quantity, item.currency)}
+                    </p>
+                    <button type="button" onClick={() => removeItem(item.productId)}
+                      className="text-xs text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition-colors">
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="px-5 py-4 bg-slate-50 dark:bg-slate-900/50 flex justify-between items-center border-t border-border dark:border-slate-700">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Estimated total</span>
+              <span className="text-lg font-bold text-slate-900 dark:text-slate-100">{formatCurrency(displayTotal, currency)}</span>
+            </div>
+            <p className="px-5 pb-3 text-xs text-slate-400 dark:text-slate-500">
+              Final total confirmed server-side. May differ if prices changed.
+            </p>
+          </>
+        )}
+      </section>
+
+      {/* Customer info + submit */}
+      {cartState.items.length > 0 && (
+        <section aria-label="Your information" className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-border dark:border-slate-700">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Your information <span className="text-slate-400 font-normal">(optional)</span>
+            </h2>
+          </div>
+          <form onSubmit={handleSubmit} noValidate className="px-5 py-5 space-y-4">
+            <div>
+              <label htmlFor="sf-name" className="label">Name</label>
+              <input id="sf-name" type="text" value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                maxLength={200} placeholder="Your name (optional)"
+                className="input" disabled={submitting}
+                aria-describedby={fieldErrors['name'] ? 'sf-name-error' : undefined} />
+              {fieldErrors['name'] && <p id="sf-name-error" className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">{fieldErrors['name']}</p>}
+            </div>
+            <div>
+              <label htmlFor="sf-email" className="label">Email for receipt</label>
+              <input id="sf-email" type="email" value={customerEmail}
+                onChange={(e) => { setCustomerEmail(e.target.value); setFieldErrors((f) => ({ ...f, email: '' })); }}
+                maxLength={254} placeholder="you@email.com (optional, required for Paystack)"
+                className="input" disabled={submitting}
+                aria-describedby={fieldErrors['email'] ? 'sf-email-error' : undefined} />
+              {fieldErrors['email'] && <p id="sf-email-error" className="mt-1 text-xs text-red-600 dark:text-red-400" role="alert">{fieldErrors['email']}</p>}
+            </div>
+            {error && (
+              <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300" role="alert">
+                {error}
+              </div>
+            )}
+            <button type="submit" disabled={submitting || cartState.items.length === 0}
+              className="w-full rounded-lg bg-brand-600 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              aria-busy={submitting}>
+              {submitting ? 'Creating order…' : `Proceed to Payment · ${formatCurrency(displayTotal, currency)}`}
+            </button>
+          </form>
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Product card
+// ---------------------------------------------------------------------------
+interface ProductCardProps {
   product: StorefrontProduct;
   justAdded: boolean;
-  onAddToCart: () => void;
-}) {
+  quantityInCart: number;
+  onAdd: () => void;
+  onDecrement: () => void;
+}
+
+function ProductCard({ product, justAdded, quantityInCart, onAdd, onDecrement }: ProductCardProps) {
   const isOutOfStock = !product.available;
+  const inCart = quantityInCart > 0;
 
   return (
     <article className="flex flex-col rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
-      <div className="aspect-square bg-slate-100 dark:bg-slate-700 flex items-center justify-center overflow-hidden">
-        {product.imageUrl ? (
-          <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" loading="lazy" />
-        ) : (
-          <BoxIcon className="h-12 w-12 text-slate-300 dark:text-slate-600" />
-        )}
+      <div className="aspect-[4/3] bg-slate-100 dark:bg-slate-700 flex items-center justify-center overflow-hidden">
+        {product.imageUrl
+          ? <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" loading="lazy" />
+          : <BoxIcon className="h-10 w-10 text-slate-300 dark:text-slate-600" />}
       </div>
-
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">{product.name}</h3>
+      <div className="flex flex-1 flex-col p-3.5">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight line-clamp-2">{product.name}</h3>
         {product.description && (
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{product.description}</p>
         )}
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Updated {formatDate(product.updatedAt)}</p>
-
-        <div className="mt-3 flex items-center justify-between">
-          <span className="text-lg font-bold text-slate-900 dark:text-slate-100">
+        <div className="mt-2 flex items-center gap-2">
+          <span className="text-base font-bold text-slate-900 dark:text-slate-100">
             {formatCurrency(product.priceCents, product.currency)}
           </span>
-          {isOutOfStock ? (
-            <span className="rounded-full bg-slate-100 dark:bg-slate-700 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-              Out of stock
-            </span>
-          ) : product.stockQuantity <= 5 ? (
-            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-              {product.stockQuantity} left
-            </span>
-          ) : null}
+          {isOutOfStock
+            ? <span className="text-xs text-slate-400 dark:text-slate-500 ml-auto">Out of stock</span>
+            : product.stockQuantity <= 5
+            ? <span className="text-xs text-amber-600 dark:text-amber-400 ml-auto font-medium">{product.stockQuantity} left</span>
+            : null}
         </div>
-
-        <div className="mt-4">
-          <button
-            type="button"
-            onClick={onAddToCart}
-            disabled={isOutOfStock}
-            className={[
-              'w-full rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
-              justAdded
-                ? 'bg-green-600 text-white'
-                : isOutOfStock
-                ? 'bg-slate-100 dark:bg-slate-700 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                : 'bg-brand-600 text-white hover:bg-brand-700',
-            ].join(' ')}
-            aria-label={isOutOfStock ? `${product.name} is out of stock` : `Add ${product.name} to cart`}
-          >
-            {justAdded ? '✓ Added' : isOutOfStock ? 'Out of stock' : 'Add to cart'}
-          </button>
+        <div className="mt-3">
+          {isOutOfStock ? (
+            <div className="w-full rounded-lg bg-slate-100 dark:bg-slate-700 py-2 text-center text-xs font-medium text-slate-400 dark:text-slate-500">
+              Out of stock
+            </div>
+          ) : inCart ? (
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={onDecrement}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm font-bold"
+                aria-label={`Remove one ${product.name}`}>−</button>
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 w-8 text-center">{quantityInCart}</span>
+              <button type="button" onClick={onAdd} disabled={quantityInCart >= product.stockQuantity}
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-border dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 text-sm font-bold disabled:opacity-30"
+                aria-label={`Add one more ${product.name}`}>+</button>
+            </div>
+          ) : (
+            <button type="button" onClick={onAdd}
+              className={[
+                'w-full rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
+                justAdded ? 'bg-green-600 text-white' : 'bg-brand-600 text-white hover:bg-brand-700',
+              ].join(' ')}
+              aria-label={`Add ${product.name} to cart`}>
+              {justAdded ? '✓ Added' : 'Add to cart'}
+            </button>
+          )}
         </div>
       </div>
     </article>
   );
 }
 
-function CartIcon({ className }: { className?: string }) {
+// ---------------------------------------------------------------------------
+// Payment screen (inline)
+// ---------------------------------------------------------------------------
+interface PaymentScreenProps {
+  paymentToken: string;
+  onConfirmed: (status: PaymentStatusResponse) => void;
+  onStartOver: () => void;
+}
+
+function PaymentScreen({ paymentToken, onConfirmed, onStartOver }: PaymentScreenProps) {
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatusResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [testConfirming, setTestConfirming] = useState(false);
+  const [testConfirmError, setTestConfirmError] = useState<string | null>(null);
+  const [initializingPayment, setInitializingPayment] = useState(false);
+  const [initializationError, setInitializationError] = useState<string | null>(null);
+
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startTimeRef = useRef(Date.now());
+  const paymentUrl = `${window.location.origin}/payment/${paymentToken}`;
+
+  const fetchStatus = useCallback(async () => {
+    const res = await api.checkout.getPaymentStatus(paymentToken);
+    if (res.ok) {
+      setPaymentStatus(res.data);
+      setFetchError(null);
+      if (res.data.status === 'paid') onConfirmed(res.data);
+    } else {
+      setFetchError(res.message);
+    }
+    setLoading(false);
+  }, [paymentToken, onConfirmed]);
+
+  useEffect(() => {
+    void fetchStatus();
+    return () => { if (pollTimerRef.current) clearTimeout(pollTimerRef.current); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!paymentStatus || isTerminal(paymentStatus.status)) return;
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    const elapsed = Date.now() - startTimeRef.current;
+    if (elapsed > STOP_POLL_TIMEOUT_MS) return;
+    const interval = elapsed > 2 * 60 * 1000 ? SLOW_POLL_MS : POLL_INTERVAL_MS;
+    pollTimerRef.current = setTimeout(() => { void fetchStatus(); }, interval);
+    return () => { if (pollTimerRef.current) clearTimeout(pollTimerRef.current); };
+  }, [paymentStatus, fetchStatus]);
+
+  const handleTestConfirm = useCallback(async () => {
+    if (!paymentStatus?.isTestMode || testConfirming) return;
+    setTestConfirming(true);
+    setTestConfirmError(null);
+    const res = await api.checkout.testConfirmPayment(paymentToken);
+    if (res.ok) await fetchStatus();
+    else setTestConfirmError(res.message);
+    setTestConfirming(false);
+  }, [paymentToken, paymentStatus?.isTestMode, testConfirming, fetchStatus]);
+
+  const initializePayment = useCallback(async () => {
+    if (initializingPayment) return;
+    setInitializingPayment(true);
+    setInitializationError(null);
+    const result = await api.checkout.initializePaystack(paymentToken);
+    if (result.ok) {
+      setPaymentStatus((cur) => cur ? { ...cur, paystackAuthorizationUrl: result.data.authorizationUrl } : cur);
+    } else {
+      setInitializationError(result.message);
+    }
+    setInitializingPayment(false);
+  }, [paymentToken, initializingPayment]);
+
+  if (loading) return <div className="flex justify-center py-16"><LoadingSpinner label="Loading payment details…" /></div>;
+
+  if (fetchError && !paymentStatus) {
+    return (
+      <div className="max-w-md mx-auto space-y-4">
+        <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-6 text-center">
+          <ErrorIcon className="mx-auto h-10 w-10 text-red-400 mb-3" />
+          <p className="text-sm font-semibold text-red-800 dark:text-red-300">Could not load payment</p>
+          <p className="text-xs text-red-700 dark:text-red-400 mt-1">{fetchError}</p>
+        </div>
+        <button type="button" onClick={onStartOver} className="btn-secondary w-full text-sm">Start over</button>
+      </div>
+    );
+  }
+
+  if (!paymentStatus) return null;
+
+  const status = paymentStatus.status;
+  const isAwaiting = status === 'awaiting_payment' || status === 'pending';
+
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-    </svg>
+    <div className="max-w-lg mx-auto space-y-5">
+      <StatusBanner status={status} />
+
+      <div className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm p-5 text-center">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{paymentStatus.storeName}</p>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Total due</p>
+        <p className="text-4xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+          {formatCurrency(paymentStatus.amountCents, paymentStatus.currency)}
+        </p>
+        <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">Merchant and amount confirmed by the store's server.</p>
+        <span className="mt-2 inline-block font-mono text-xs bg-slate-100 dark:bg-slate-700 rounded px-2 py-1 text-slate-600 dark:text-slate-300">
+          Ref: {paymentStatus.orderReference}
+        </span>
+      </div>
+
+      {paymentStatus.orderType === 'cart' && paymentStatus.orderItems.length > 0 && (
+        <div className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
+          <div className="px-5 py-3 border-b border-border dark:border-slate-700">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Items ordered</h2>
+          </div>
+          <ul className="divide-y divide-border dark:divide-slate-700">
+            {paymentStatus.orderItems.map((item, idx) => (
+              <li key={idx} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">{item.productName}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{formatCurrency(item.unitPriceCents, item.currency)} × {item.quantity}</p>
+                </div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 shrink-0">{formatCurrency(item.totalCents, item.currency)}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center justify-between px-5 py-3 bg-slate-50 dark:bg-slate-900/50 border-t border-border dark:border-slate-700">
+            <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Total</span>
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{formatCurrency(paymentStatus.amountCents, paymentStatus.currency)}</span>
+          </div>
+        </div>
+      )}
+
+      {isAwaiting && (
+        <div className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm p-5 flex flex-col items-center gap-5">
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300 text-center">Scan to open on another device</p>
+            <div className="rounded-xl border-2 border-border dark:border-slate-600 p-3 bg-white" role="img" aria-label="Payment QR code">
+              <QRCodeSVG value={paymentUrl} size={176} level="M" includeMargin={false} />
+            </div>
+          </div>
+
+          <div className="w-full border-t border-border dark:border-slate-700" />
+
+          {paymentStatus.isTestMode && (
+            <div className="w-full space-y-2">
+              <p className="text-xs text-center font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">Test Mode — Simulated Payment</p>
+              <button type="button" onClick={() => void handleTestConfirm()} disabled={testConfirming} aria-busy={testConfirming}
+                className="w-full rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-60 disabled:cursor-wait px-6 py-3 text-sm font-semibold text-white text-center transition-colors">
+                {testConfirming ? 'Confirming test payment…' : 'Confirm Test Payment'}
+              </button>
+              {testConfirmError && <p className="text-xs text-red-600 dark:text-red-400 text-center" role="alert">{testConfirmError}</p>}
+              <p className="text-xs text-center text-slate-400 dark:text-slate-500">Simulates payment confirmation. No real money moves.</p>
+            </div>
+          )}
+
+          <div className="w-full space-y-2">
+            <p className="text-xs text-center text-slate-500 dark:text-slate-400">
+              {paymentStatus.isTestMode ? 'Or pay via Paystack test checkout:' : 'Pay via Paystack:'}
+            </p>
+            {paymentStatus.paystackAuthorizationUrl ? (
+              <a href={paymentStatus.paystackAuthorizationUrl} target="_blank" rel="noopener noreferrer"
+                className="w-full block rounded-lg bg-brand-600 px-6 py-3 text-sm font-semibold text-white text-center hover:bg-brand-700 transition-colors">
+                Pay with Paystack →
+              </a>
+            ) : (
+              <button type="button" onClick={() => void initializePayment()} disabled={initializingPayment} aria-busy={initializingPayment}
+                className="w-full rounded-lg bg-brand-600 px-6 py-3 text-sm font-semibold text-white text-center hover:bg-brand-700 transition-colors disabled:opacity-60 disabled:cursor-wait">
+                {initializingPayment ? 'Preparing Paystack checkout…' : 'Pay with Paystack'}
+              </button>
+            )}
+            {initializationError && <p className="text-xs text-red-600 dark:text-red-400 text-center" role="alert">{initializationError}</p>}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500" aria-live="polite">
+            <span className="flex h-2 w-2 animate-pulse rounded-full bg-brand-400" />
+            Checking payment status…
+          </div>
+        </div>
+      )}
+
+      {(status === 'failed' || status === 'expired' || status === 'cancelled') && (
+        <div className="space-y-3">
+          <div className="rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 p-5 text-center">
+            <ErrorIcon className="mx-auto h-10 w-10 text-red-400 dark:text-red-500 mb-2" />
+            <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+              {status === 'expired' ? 'Payment Expired' : status === 'cancelled' ? 'Cancelled' : 'Payment Failed'}
+            </p>
+            <p className="text-xs text-red-700 dark:text-red-400 mt-1">
+              {status === 'expired' ? 'This payment has expired. Please start a new order.' : 'Payment was not completed. Please try again.'}
+            </p>
+          </div>
+          <button type="button" onClick={onStartOver} className="btn-secondary w-full text-sm">Start over</button>
+        </div>
+      )}
+    </div>
   );
 }
-function BoxIcon({ className }: { className?: string }) {
+
+// ---------------------------------------------------------------------------
+// Success screen
+// ---------------------------------------------------------------------------
+interface SuccessScreenProps {
+  paymentStatus: PaymentStatusResponse;
+  storeName: string;
+  onStartOver: () => void;
+}
+
+function SuccessScreen({ paymentStatus, storeName, onStartOver }: SuccessScreenProps) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-    </svg>
+    <div className="max-w-lg mx-auto space-y-5">
+      <div className="rounded-xl border border-green-200 dark:border-green-800/50 bg-green-50 dark:bg-green-900/20 p-8 text-center space-y-3">
+        <CheckIcon className="mx-auto h-14 w-14 text-green-500 dark:text-green-400" />
+        <h2 className="text-xl font-bold text-green-800 dark:text-green-300">Payment Confirmed</h2>
+        <p className="text-sm text-green-700 dark:text-green-400">Thank you for your purchase from <strong>{storeName}</strong>.</p>
+        <p className="font-mono text-xs text-green-600 dark:text-green-500">Order: {paymentStatus.orderReference}</p>
+        <p className="text-2xl font-bold text-green-800 dark:text-green-300">
+          {formatCurrency(paymentStatus.amountCents, paymentStatus.currency)}
+        </p>
+        {paymentStatus.isTestMode && <p className="text-xs text-green-600 dark:text-green-500">Test mode — no real funds transferred.</p>}
+      </div>
+      {paymentStatus.orderType === 'cart' && paymentStatus.orderItems.length > 0 && (
+        <div className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
+          <div className="px-5 py-3 border-b border-border dark:border-slate-700">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Items purchased</h2>
+          </div>
+          <ul className="divide-y divide-border dark:divide-slate-700">
+            {paymentStatus.orderItems.map((item, idx) => (
+              <li key={idx} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">{item.productName}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">× {item.quantity}</p>
+                </div>
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 shrink-0">{formatCurrency(item.totalCents, item.currency)}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button type="button" onClick={onStartOver} className="btn-secondary w-full text-sm">Shop again</button>
+    </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Status banner
+// ---------------------------------------------------------------------------
+function StatusBanner({ status }: { status: string }) {
+  const configs: Record<string, { label: string; className: string }> = {
+    awaiting_payment: { label: '⏳ Awaiting payment', className: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300' },
+    pending: { label: '⏳ Pending', className: 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300' },
+    paid: { label: '✓ Payment confirmed', className: 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800/50 text-green-800 dark:text-green-300' },
+    failed: { label: '✗ Payment failed', className: 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50 text-red-800 dark:text-red-300' },
+    expired: { label: '⌛ Expired', className: 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-400' },
+    cancelled: { label: '✗ Cancelled', className: 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-400' },
+  };
+  const c = configs[status] ?? configs['pending']!;
+  return <div className={`rounded-lg border px-4 py-2 text-sm font-medium text-center ${c.className}`}>{c.label}</div>;
+}
+
+// ---------------------------------------------------------------------------
+// Icons
+// ---------------------------------------------------------------------------
+function SearchIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={className}><path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clipRule="evenodd" /></svg>;
+}
+function BoxIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className={className}><path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>;
+}
+function CartIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className}><path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>;
+}
+function BackIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={className}><path fillRule="evenodd" d="M17 10a.75.75 0 0 1-.75.75H5.612l4.158 3.96a.75.75 0 1 1-1.04 1.08l-5.5-5.25a.75.75 0 0 1 0-1.08l5.5-5.25a.75.75 0 1 1 1.04 1.08L5.612 9.25H16.25A.75.75 0 0 1 17 10Z" clipRule="evenodd" /></svg>;
+}
+function CheckIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className={className}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>;
+}
+function ErrorIcon({ className }: { className?: string }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className}><path strokeLinecap="round" strokeLinejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>;
 }
