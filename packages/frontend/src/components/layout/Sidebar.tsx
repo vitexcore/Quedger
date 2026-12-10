@@ -47,7 +47,7 @@ const navItems: NavItem[] = [
     ),
   },
   {
-    label: 'QR Checkout',
+    label: 'Checkout',
     href: '/checkout',
     icon: (
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-5 h-5 shrink-0">

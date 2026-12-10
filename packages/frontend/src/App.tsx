@@ -77,7 +77,7 @@ export default function App() {
           <Route path="/products" element={<ProductsPage />} handle={{ title: 'Products' }} />
           <Route path="/orders" element={<OrdersPage />} handle={{ title: 'Orders' }} />
           <Route path="/transactions" element={<TransactionsPage />} handle={{ title: 'Transactions' }} />
-          <Route path="/checkout" element={<CheckoutPage />} handle={{ title: 'QR Checkout' }} />
+          <Route path="/checkout" element={<CheckoutPage />} handle={{ title: 'Checkout' }} />
           <Route path="/assistant" element={<AssistantPage />} handle={{ title: 'AI Assistant' }} />
           <Route path="/settings" element={<StoreSettingsPage />} handle={{ title: 'Store Settings' }} />
         </Route>

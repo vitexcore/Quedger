@@ -93,7 +93,7 @@ describe('DashboardPage', () => {
 describe('CheckoutPage', () => {
   it('renders the page heading', () => {
     render(<CheckoutPage />, { wrapper: Wrapper });
-    expect(screen.getByRole('heading', { name: 'QR Checkout' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
   });
 
   it('shows the payment security disclaimer', () => {

@@ -131,7 +131,7 @@ export function DashboardPage() {
             />
             <QuickAction
               href="/checkout"
-              label="QR Checkout"
+              label="Checkout"
               description="Share your store link"
               icon={<QrIcon />}
             />

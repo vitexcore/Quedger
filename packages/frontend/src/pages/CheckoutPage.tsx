@@ -74,7 +74,7 @@ export function CheckoutPage() {
       {/* ── Page header ── */}
       <div className="page-header">
         <div>
-          <h1 className="page-title">QR Checkout</h1>
+          <h1 className="page-title">Checkout</h1>
           <p className="page-subtitle">
             Your permanent QR code — share it so customers can pay you directly.
           </p>
@@ -153,7 +153,7 @@ export function CheckoutPage() {
       {/* ── How it works ── */}
       <section className="card space-y-4" aria-labelledby="how-it-works-title">
         <h2 id="how-it-works-title" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          How QR checkout works
+          How checkout works
         </h2>
         <ol className="space-y-4">
           {HOW_IT_WORKS.map((item) => (
