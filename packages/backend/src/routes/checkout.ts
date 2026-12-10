@@ -326,6 +326,39 @@ checkoutRouter.post(
 // Payment status: GET /api/checkout/status/:token
 // Public — no authentication required; token is opaque
 // ---------------------------------------------------------------------------
+
+/**
+ * Cached flag: does the orders table have an order_type column?
+ * Checked once per process lifetime. Protects against the case where
+ * migration 0013 hasn't run yet on the production database — the status
+ * endpoint returns the payment details without order_type rather than 500.
+ */
+let ordersHasOrderTypeColumn: boolean | null = null;
+
+async function checkOrderTypeColumnExists(): Promise<boolean> {
+  if (ordersHasOrderTypeColumn !== null) return ordersHasOrderTypeColumn;
+  try {
+    const result = await query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_name = 'orders' AND column_name = 'order_type'
+       ) AS exists`,
+      [],
+    );
+    ordersHasOrderTypeColumn = result.rows[0]?.exists ?? false;
+    if (!ordersHasOrderTypeColumn) {
+      console.warn(
+        '[checkout] orders.order_type column not found — migration 0013 has not been applied. ' +
+        'Run pnpm db:migrate to apply pending migrations. ' +
+        'Payment status will work but orderType and orderItems will be empty until migration runs.',
+      );
+    }
+  } catch {
+    ordersHasOrderTypeColumn = false;
+  }
+  return ordersHasOrderTypeColumn;
+}
+
 checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: Response) => {
   const { token } = req.params;
 
@@ -335,6 +368,8 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
   }
 
   try {
+    const hasOrderType = await checkOrderTypeColumnExists();
+
     const result = await query<{
       payment_token: string;
       status: string;
@@ -348,15 +383,25 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       order_type: string;
       store_name: string;
     }>(
-      `SELECT t.payment_token, t.status, t.amount_cents, t.currency,
-              t.expires_at, t.paid_at, t.paystack_authorization_url,
-              o.reference AS order_reference, o.id AS order_id,
-              COALESCE(o.order_type, 'cart') AS order_type,
-              s.name AS store_name
-       FROM transactions t
-       JOIN orders o ON o.id = t.order_id
-       JOIN stores s ON s.id = t.store_id
-       WHERE t.payment_token = $1`,
+      hasOrderType
+        ? `SELECT t.payment_token, t.status, t.amount_cents, t.currency,
+                  t.expires_at, t.paid_at, t.paystack_authorization_url,
+                  o.reference AS order_reference, o.id AS order_id,
+                  COALESCE(o.order_type, 'cart') AS order_type,
+                  s.name AS store_name
+           FROM transactions t
+           JOIN orders o ON o.id = t.order_id
+           JOIN stores s ON s.id = t.store_id
+           WHERE t.payment_token = $1`
+        : `SELECT t.payment_token, t.status, t.amount_cents, t.currency,
+                  t.expires_at, t.paid_at, t.paystack_authorization_url,
+                  o.reference AS order_reference, o.id AS order_id,
+                  'cart'::text AS order_type,
+                  s.name AS store_name
+           FROM transactions t
+           JOIN orders o ON o.id = t.order_id
+           JOIN stores s ON s.id = t.store_id
+           WHERE t.payment_token = $1`,
       [token],
     );
 
@@ -377,9 +422,9 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       row.status = 'expired';
     }
 
-    // Fetch order items for cart orders (empty array for manual orders)
+    // Fetch order items for cart orders (empty array for manual orders or pre-migration)
     let orderItems: PaymentOrderItem[] = [];
-    if (row.order_type === 'cart') {
+    if (row.order_type === 'cart' && hasOrderType) {
       const itemsResult = await query<{
         product_id: string | null;
         product_name: string;

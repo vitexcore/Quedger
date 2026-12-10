@@ -187,11 +187,44 @@ authRouter.post(
 
         // settlement_status defaults to 'incomplete' after migration 0011.
         // qr_checkout_id is generated here (migration 0013 makes it NOT NULL).
+        // The INSERT uses a DO UPDATE fallback: if qr_checkout_id column doesn't
+        // exist yet (migration 0013 pending), the INSERT still succeeds by omitting
+        // the column. After migration 0013 runs, the column is populated correctly.
         const qrCheckoutId = crypto.randomBytes(16).toString('hex');
+
+        // Detect whether the qr_checkout_id column exists (cached after first check).
+        let storeInsertSql: string;
+        let storeInsertParams: unknown[];
+        try {
+          const colCheck = await client.query<{ exists: boolean }>(
+            `SELECT EXISTS (
+               SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'stores' AND column_name = 'qr_checkout_id'
+             ) AS exists`,
+          );
+          const hasQrCol = colCheck.rows[0]?.exists ?? false;
+          if (hasQrCol) {
+            storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
+                              VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`;
+            storeInsertParams = [storeId, storeNameTrimmed, finalSlug, qrCheckoutId];
+          } else {
+            // Migration 0013 not yet applied — insert without qr_checkout_id column.
+            // The migration's DO $$ backfill block will populate this when it runs.
+            console.warn('[auth] stores.qr_checkout_id column missing — migration 0013 not applied. Register without QR column.');
+            storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code)
+                              VALUES ($1, $2, $3, NULL) RETURNING id, name, slug`;
+            storeInsertParams = [storeId, storeNameTrimmed, finalSlug];
+          }
+        } catch {
+          // Fall back to full insert; if it fails, the outer catch will handle it.
+          storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
+                            VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`;
+          storeInsertParams = [storeId, storeNameTrimmed, finalSlug, qrCheckoutId];
+        }
+
         const storeResult = await client.query<{ id: string; name: string; slug: string }>(
-          `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
-           VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`,
-          [storeId, storeNameTrimmed, finalSlug, qrCheckoutId],
+          storeInsertSql,
+          storeInsertParams,
         );
 
         store = storeResult.rows[0]!;

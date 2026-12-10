@@ -27,26 +27,44 @@ const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
 function getMigrationConnectionString(): string {
   const connectionString = config.db.migrationUrl;
-  if (!connectionString) {
+
+  // Fall back to DATABASE_URL when no dedicated migration URL is configured.
+  // This allows migrations to run on hosted services (e.g. Render) that use a
+  // single pooled DATABASE_URL without a separate migration identity.
+  // A dedicated migration URL is still recommended for production because it can
+  // carry schema-owner privileges the runtime role does not need.
+  const fallback = connectionString ?? config.db.url;
+  if (!fallback) {
     throw new Error(
-      'Missing MIGRATION_DATABASE_URL or DATABASE_URL_UNPOOLED: db:migrate requires a direct connection string and never falls back to DATABASE_URL.',
+      'No database connection string available. Set DATABASE_URL, MIGRATION_DATABASE_URL, or DATABASE_URL_UNPOOLED.',
     );
   }
 
   let parsed: URL;
   try {
-    parsed = new URL(connectionString);
+    parsed = new URL(fallback);
   } catch {
     throw new Error('Migration connection string must be a valid PostgreSQL connection URL.');
   }
 
   if (/-pooler(\.|$)/.test(parsed.hostname)) {
-    throw new Error(
-      'Migration connection string must be an unpooled (direct) URL, not a Neon -pooler endpoint.',
-    );
+    if (!connectionString) {
+      // Warn but allow: Render's DATABASE_URL may be a pooler endpoint and we have
+      // no dedicated migration URL. DDL through a pooler works for most ALTER TABLE
+      // statements; only PgBouncer in transaction mode may cause issues with some
+      // advisory lock DDL. Log the warning and proceed.
+      console.warn(
+        '[migrate] DATABASE_URL looks like a pooler endpoint. ' +
+        'Set MIGRATION_DATABASE_URL or DATABASE_URL_UNPOOLED to an unpooled connection for safer DDL migrations.',
+      );
+    } else {
+      throw new Error(
+        'Migration connection string must be an unpooled (direct) URL, not a Neon -pooler endpoint.',
+      );
+    }
   }
 
-  return connectionString;
+  return fallback;
 }
 
 // Use a direct pool for migrations (may need elevated permissions)
