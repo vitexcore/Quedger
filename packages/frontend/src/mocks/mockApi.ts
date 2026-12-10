@@ -521,10 +521,20 @@ export const api = {
         currency: 'NGN',
         orderReference: 'ORD-MOCK',
         storeName: MOCK_STORE.name,
+        orderType: 'cart',
         expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
         paidAt: null,
         paystackAuthorizationUrl: null,
+        orderItems: [],
+        isTestMode: true,
       });
+    },
+
+    testConfirmPayment: async (
+      _paymentToken: string,
+    ): Promise<ApiResponse<{ confirmed: boolean; paidAt?: string }>> => {
+      await delay(300);
+      return ok({ confirmed: true, paidAt: new Date().toISOString() });
     },
   },
 };

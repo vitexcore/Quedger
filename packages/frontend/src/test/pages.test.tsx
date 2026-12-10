@@ -158,9 +158,12 @@ describe('PaymentPage', () => {
     currency: 'NGN',
     orderReference: 'ORD-TEST01',
     storeName: 'Test Store',
+    orderType: 'cart',
     expiresAt: null,
     paidAt: null,
     paystackAuthorizationUrl: null,
+    orderItems: [],
+    isTestMode: true,
   };
 
   const renderPaymentPage = () => render(
@@ -180,7 +183,7 @@ describe('PaymentPage', () => {
     });
 
     renderPaymentPage();
-    const prepareButton = await screen.findByRole('button', { name: /prepare paystack test checkout/i });
+    const prepareButton = await screen.findByRole('button', { name: /pay with paystack/i });
     expect(api.checkout.initializePaystack).not.toHaveBeenCalled();
 
     await user.click(prepareButton);
@@ -202,7 +205,7 @@ describe('PaymentPage', () => {
     });
 
     renderPaymentPage();
-    await user.click(await screen.findByRole('button', { name: /prepare paystack test checkout/i }));
+    await user.click(await screen.findByRole('button', { name: /pay with paystack/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/paystack test credentials are not configured/i);
   });

@@ -109,6 +109,15 @@ export const config = {
   emailApiKey: process.env['EMAIL_API_KEY'] ?? null,
   // From address for transactional emails. Must be a verified domain/address in Resend.
   emailFrom: optional('EMAIL_FROM', 'Quedger <noreply@quedger.app>'),
+
+  // Test payment simulator.
+  // When true, POST /api/checkout/test-confirm is available to simulate a
+  // successful payment server-side. Must be false in production. The backend
+  // determines this — the frontend never supplies or overrides this flag.
+  // Default: true in development/test, false in production.
+  enableTestPayment: process.env['NODE_ENV'] === 'production'
+    ? false
+    : optionalBool('ENABLE_TEST_PAYMENT', true),
 } as const;
 
 if (!['development', 'test', 'production'].includes(config.env)) {

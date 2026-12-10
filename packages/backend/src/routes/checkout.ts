@@ -22,7 +22,7 @@
 
 import { Router, Request, Response } from 'express';
 import rateLimit from 'express-rate-limit';
-import type { ApiSuccess, ApiError, CheckoutResponse, PaymentStatusResponse } from '@quedger/shared';
+import type { ApiSuccess, ApiError, CheckoutResponse, PaymentStatusResponse, PaymentOrderItem } from '@quedger/shared';
 import { query, getClient } from '../db/pool.js';
 import { createOrderFromCart, getStoreBySlug, CheckoutError } from '../services/orderService.js';
 import {
@@ -344,11 +344,14 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       paid_at: string | null;
       paystack_authorization_url: string | null;
       order_reference: string;
+      order_id: string;
+      order_type: string;
       store_name: string;
     }>(
       `SELECT t.payment_token, t.status, t.amount_cents, t.currency,
               t.expires_at, t.paid_at, t.paystack_authorization_url,
-              o.reference AS order_reference,
+              o.reference AS order_reference, o.id AS order_id,
+              COALESCE(o.order_type, 'cart') AS order_type,
               s.name AS store_name
        FROM transactions t
        JOIN orders o ON o.id = t.order_id
@@ -374,6 +377,36 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       row.status = 'expired';
     }
 
+    // Fetch order items for cart orders (empty array for manual orders)
+    let orderItems: PaymentOrderItem[] = [];
+    if (row.order_type === 'cart') {
+      const itemsResult = await query<{
+        product_id: string | null;
+        product_name: string;
+        quantity: number;
+        unit_price_cents: number;
+        total_cents: number;
+        currency: string;
+      }>(
+        `SELECT oi.product_id, oi.product_name, oi.quantity,
+                oi.unit_price_cents, oi.total_cents,
+                t2.currency
+         FROM order_items oi
+         JOIN transactions t2 ON t2.order_id = oi.order_id
+         WHERE oi.order_id = $1
+         ORDER BY oi.product_name ASC`,
+        [row.order_id],
+      );
+      orderItems = itemsResult.rows.map((r) => ({
+        productId: r.product_id,
+        productName: r.product_name,
+        quantity: r.quantity,
+        unitPriceCents: r.unit_price_cents,
+        totalCents: r.total_cents,
+        currency: r.currency,
+      }));
+    }
+
     const data: PaymentStatusResponse = {
       paymentToken: row.payment_token,
       status: row.status as PaymentStatusResponse['status'],
@@ -381,9 +414,12 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       currency: row.currency,
       orderReference: row.order_reference,
       storeName: row.store_name,
+      orderType: (row.order_type === 'manual' ? 'manual' : 'cart') as 'cart' | 'manual',
       expiresAt: row.expires_at,
       paidAt: row.paid_at,
       paystackAuthorizationUrl: row.paystack_authorization_url,
+      orderItems,
+      isTestMode: config.enableTestPayment,
     };
 
     const body: ApiSuccess<PaymentStatusResponse> = { ok: true, data };
@@ -392,6 +428,165 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
     console.error('[checkout] status error:', err instanceof Error ? err.message : String(err));
     const body: ApiError = { ok: false, code: 'INTERNAL_ERROR', message: 'Failed to retrieve payment status.' };
     return res.status(500).json(body);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Test payment confirmation: POST /api/checkout/test-confirm
+// Only available when ENABLE_TEST_PAYMENT=true (never in production).
+// Simulates a Paystack webhook success event server-side.
+//
+// Security:
+//  - Disabled by default in production (config.enableTestPayment always false there).
+//  - Validates token format, payment state, expiry, and store before confirming.
+//  - Uses the same atomic DB transaction as the real webhook processor.
+//  - Idempotent: confirming an already-paid order returns 200 without side effects.
+//  - CSRF protected (sits under /api/checkout which is behind doubleCsrfProtection).
+//  - Rate-limited.
+// ---------------------------------------------------------------------------
+checkoutRouter.post('/test-confirm', checkoutRateLimit, async (req: Request, res: Response) => {
+  // Hard gate: never allow in production, regardless of request content.
+  if (!config.enableTestPayment) {
+    const body: ApiError = {
+      ok: false,
+      code: 'NOT_AVAILABLE',
+      message: 'Test payment confirmation is not available.',
+    };
+    return res.status(403).json(body);
+  }
+
+  const { paymentToken } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof paymentToken !== 'string' || !/^[0-9a-f]{96}$/i.test(paymentToken)) {
+    const body: ApiError = { ok: false, code: 'VALIDATION_ERROR', message: 'A valid paymentToken is required.' };
+    return res.status(400).json(body);
+  }
+
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+
+    // Fetch and lock the transaction row.
+    const txnResult = await client.query<{
+      id: string;
+      order_id: string;
+      store_id: string;
+      status: string;
+      amount_cents: number;
+      currency: string;
+      expires_at: string | null;
+      order_status: string;
+    }>(
+      `SELECT t.id, t.order_id, t.store_id, t.status, t.amount_cents,
+              t.currency, t.expires_at, o.status AS order_status
+       FROM transactions t
+       JOIN orders o ON o.id = t.order_id
+       WHERE t.payment_token = $1
+       FOR UPDATE`,
+      [paymentToken],
+    );
+
+    if (txnResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      const body: ApiError = { ok: false, code: 'NOT_FOUND', message: 'Payment request not found.' };
+      return res.status(404).json(body);
+    }
+
+    const txn = txnResult.rows[0]!;
+
+    // Idempotent: already paid
+    if (txn.status === 'paid') {
+      await client.query('ROLLBACK');
+      const body: ApiSuccess<{ confirmed: boolean }> = { ok: true, data: { confirmed: true } };
+      return res.status(200).json(body);
+    }
+
+    // Reject terminal states other than paid
+    if (['expired', 'cancelled', 'failed'].includes(txn.status)) {
+      await client.query('ROLLBACK');
+      const body: ApiError = {
+        ok: false,
+        code: 'PAYMENT_NOT_PAYABLE',
+        message: `This payment is ${txn.status} and cannot be confirmed.`,
+      };
+      return res.status(409).json(body);
+    }
+
+    // Enforce expiry
+    if (txn.expires_at && new Date(txn.expires_at) < new Date()) {
+      await client.query(
+        "UPDATE transactions SET status = 'expired', updated_at = NOW() WHERE id = $1",
+        [txn.id],
+      );
+      await client.query('COMMIT');
+      const body: ApiError = {
+        ok: false,
+        code: 'PAYMENT_EXPIRED',
+        message: 'This payment request has expired.',
+      };
+      return res.status(410).json(body);
+    }
+
+    const paidAt = new Date().toISOString();
+
+    // Mark transaction paid
+    await client.query(
+      `UPDATE transactions SET status = 'paid', paid_at = $1, updated_at = NOW() WHERE id = $2`,
+      [paidAt, txn.id],
+    );
+
+    // Mark order confirmed
+    await client.query(
+      `UPDATE orders SET status = 'confirmed', updated_at = NOW() WHERE id = $1`,
+      [txn.order_id],
+    );
+
+    // Decrement inventory — same logic as the real webhook handler.
+    const orderItems = await client.query<{ product_id: string | null; quantity: number }>(
+      'SELECT product_id, quantity FROM order_items WHERE order_id = $1',
+      [txn.order_id],
+    );
+
+    const itemsWithProduct = orderItems.rows.filter((i) => i.product_id !== null);
+    if (itemsWithProduct.length > 0) {
+      const productIds = [...new Set(itemsWithProduct.map((i) => i.product_id!))].sort();
+      const lockedResult = await client.query<{ id: string; stock_quantity: number }>(
+        `SELECT id, stock_quantity FROM products WHERE id = ANY($1::uuid[]) FOR UPDATE`,
+        [productIds],
+      );
+      const stockByProduct = new Map(lockedResult.rows.map((r) => [r.id, r.stock_quantity]));
+      const deltaByProduct = new Map<string, number>();
+      for (const item of itemsWithProduct) {
+        deltaByProduct.set(item.product_id!, (deltaByProduct.get(item.product_id!) ?? 0) + item.quantity);
+      }
+      for (const [productId, ordered] of deltaByProduct) {
+        const current = stockByProduct.get(productId);
+        if (current === undefined) continue;
+        const newStock = current - ordered;
+        if (newStock < 0) {
+          console.warn('[test-confirm] stock inconsistency:', productId, { current, ordered });
+        }
+        await client.query(
+          'UPDATE products SET stock_quantity = $1, updated_at = NOW() WHERE id = $2',
+          [Math.max(0, newStock), productId],
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    console.info('[test-confirm] simulated payment confirmed for transaction:', txn.id);
+
+    const body: ApiSuccess<{ confirmed: boolean; paidAt: string }> = {
+      ok: true,
+      data: { confirmed: true, paidAt },
+    };
+    return res.status(200).json(body);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    console.error('[test-confirm] error:', err instanceof Error ? err.message : String(err));
+    const body: ApiError = { ok: false, code: 'INTERNAL_ERROR', message: 'Failed to confirm test payment.' };
+    return res.status(500).json(body);
+  } finally {
+    client.release();
   }
 });
 

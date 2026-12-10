@@ -307,6 +307,16 @@ export interface CheckoutResponse {
   expiresAt: string;
 }
 
+/** A single item in an order as included in payment status responses. */
+export interface PaymentOrderItem {
+  productId: string | null;
+  productName: string;
+  quantity: number;
+  unitPriceCents: number;
+  totalCents: number;
+  currency: string;
+}
+
 /** Response from GET /api/checkout/status/:token (public, no auth required) */
 export interface PaymentStatusResponse {
   paymentToken: string;
@@ -315,10 +325,19 @@ export interface PaymentStatusResponse {
   currency: string;
   orderReference: string;
   storeName: string;
+  orderType: 'cart' | 'manual';
   expiresAt: string | null;
   paidAt: string | null;
   /** Authorization URL from Paystack (safe to share; only used to redirect to provider) */
   paystackAuthorizationUrl: string | null;
+  /** Order line items — present for cart orders, empty for manual-amount orders. */
+  orderItems: PaymentOrderItem[];
+  /**
+   * True when the backend has test payment simulation enabled
+   * (ENABLE_TEST_PAYMENT=true, never true in production).
+   * The frontend must only show the "Confirm Test Payment" button when this is true.
+   */
+  isTestMode: boolean;
 }
 
 /** Response from POST /api/checkout/paystack/initialize */

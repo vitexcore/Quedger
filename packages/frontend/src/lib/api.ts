@@ -387,6 +387,15 @@ export const api = {
     /** Get payment status by opaque token. Public — no auth required. */
     getPaymentStatus: (token: string) =>
       apiFetch<PaymentStatusResponse>(`/api/checkout/status/${encodeURIComponent(token)}`),
+    /**
+     * Confirm a test payment server-side. Only works when the backend has
+     * ENABLE_TEST_PAYMENT=true (never in production). CSRF required.
+     */
+    testConfirmPayment: (paymentToken: string) =>
+      apiFetch<{ confirmed: boolean; paidAt?: string }>('/api/checkout/test-confirm', {
+        method: 'POST',
+        body: JSON.stringify({ paymentToken }),
+      }),
   },
 
   qr: {
