@@ -156,13 +156,14 @@ export interface ManualCheckoutInput {
   customerName?: string | null | undefined;
   customerEmail?: string | null | undefined;
   idempotencyKey: string;
+  paymentEnv?: 'test' | 'live';
 }
 
 export async function createManualOrder(
   storeId: string,
   input: ManualCheckoutInput,
 ): Promise<ManualCheckoutResponse> {
-  const { amountKobos, currency, customerName, customerEmail, idempotencyKey } = input;
+  const { amountKobos, currency, customerName, customerEmail, idempotencyKey, paymentEnv = 'test' } = input;
 
   // --- Server-side validation ---
   if (
@@ -268,9 +269,9 @@ export async function createManualOrder(
 
     await client.query(
       `INSERT INTO transactions
-         (store_id, order_id, payment_token, status, amount_cents, currency, expires_at)
-       VALUES ($1, $2, $3, 'awaiting_payment', $4, $5, $6)`,
-      [storeId, orderId, paymentToken, amountKobos, currency, expiresAt.toISOString()],
+         (store_id, order_id, payment_token, status, amount_cents, currency, expires_at, payment_env)
+       VALUES ($1, $2, $3, 'awaiting_payment', $4, $5, $6, $7)`,
+      [storeId, orderId, paymentToken, amountKobos, currency, expiresAt.toISOString(), paymentEnv],
     );
 
     await client.query('COMMIT');

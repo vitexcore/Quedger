@@ -219,6 +219,27 @@ export const requireStore: RequestHandler = (req: Request, res: Response, next: 
 };
 
 // ---------------------------------------------------------------------------
+// requireAdmin — only platform administrators may pass
+// ---------------------------------------------------------------------------
+
+/**
+ * Require that the authenticated user has role = 'admin'.
+ * Must run after requireAuth + loadUser.
+ * Never grants admin based on client-supplied data.
+ */
+export const requireAdmin: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.user || req.user.role !== 'admin') {
+    const body: ApiError = {
+      ok: false,
+      code: 'FORBIDDEN',
+      message: 'Administrator access required.',
+    };
+    return res.status(403).json(body);
+  }
+  next();
+};
+
+// ---------------------------------------------------------------------------
 // Ownership helpers
 // ---------------------------------------------------------------------------
 

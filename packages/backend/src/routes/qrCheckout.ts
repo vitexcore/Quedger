@@ -32,6 +32,7 @@ import {
 import { getStoreBySlug, createOrderFromCart, CheckoutError } from '../services/orderService.js';
 import type { ApiSuccess, ApiError, MerchantQRInfo, ManualCheckoutResponse } from '@quedger/shared';
 import { isValidEmail } from '@quedger/shared';
+import { getActivePaymentEnvironment } from '../services/paymentEnvironmentService.js';
 
 export const qrPublicRouter = Router();
 export const qrMerchantRouter = Router();
@@ -146,6 +147,7 @@ qrPublicRouter.post('/:qrId/manual', qrCheckoutLimit, async (req: Request, res: 
       customerName: (customerName as string | null | undefined) ?? undefined,
       customerEmail: (customerEmail as string | null | undefined) ?? undefined,
       idempotencyKey: idempotencyKey as string,
+      paymentEnv: await getActivePaymentEnvironment(),
     });
 
     return res.status(201).json({ ok: true, data: result } satisfies ApiSuccess<ManualCheckoutResponse>);
@@ -192,7 +194,7 @@ qrPublicRouter.post('/:qrId/cart', qrCheckoutLimit, async (req: Request, res: Re
       items: items as Array<{ productId: string; quantity: number }>,
       ...(customerName !== undefined ? { customerName: customerName as string } : {}),
       ...(customerEmail !== undefined ? { customerEmail: customerEmail as string } : {}),
-    });
+    }, await getActivePaymentEnvironment());
 
     return res.status(201).json({ ok: true, data: result });
   } catch (err) {

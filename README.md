@@ -1182,6 +1182,126 @@ pnpm dev
 
 ---
 
+## Payment Environment Management
+
+Quedger supports two payment environments: **Test Mode** (Paystack sandbox, no real funds) and **Live Mode** (real Paystack payments). The active environment is stored in the `platform_settings` database table and determines how every new payment is processed.
+
+### Environment model
+
+| Environment | Payments | Test confirm button | Analytics |
+|---|---|---|---|
+| **Test Mode** | Paystack sandbox / test simulator | Available | Test transactions excluded from production revenue |
+| **Live Mode** | Real Paystack (live credentials required) | Hidden — cannot simulate | Only live transactions count as revenue |
+
+### Environment badge
+
+The active environment is shown as a coloured badge throughout the merchant dashboard:
+- **Amber badge** — TEST MODE
+- **Green badge** — LIVE MODE
+
+The badge appears in the dashboard topbar and on every page. It is driven exclusively by the server; no client environment variable controls it.
+
+### Switching environments
+
+Only platform administrators (`users.role = 'admin'`) can switch environments. Regular merchants receive a 403. The switch:
+
+1. Requires a confirmation flag (`confirm: true`) and a written reason (1–500 chars)
+2. Validates that the target environment has the required credentials
+3. Writes an audit log entry **before** applying the change
+4. Updates `platform_settings` atomically under a row lock
+5. Invalidates the in-memory 30-second cache
+
+**To create an admin account**, register normally then run:
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'your@email.com';
+```
+
+Never grant the admin role through the API or frontend — only through direct database access.
+
+### Admin UI
+
+Navigate to **Settings → Payment Settings** (`/settings/payment`) to:
+- View the current environment and its configuration readiness
+- Switch to Test or Live Mode (admin only, with confirmation dialog and reason)
+- Review the full environment change history (audit log)
+
+### Live Mode requirements
+
+Before Live Mode can be activated, all of the following must be configured on the backend:
+
+```
+PAYSTACK_LIVE_SECRET_KEY=sk_live_...
+```
+
+The readiness check is performed server-side. If the live key is absent or invalid, the switch is rejected with `422 LIVE_CREDENTIALS_MISSING`. Secret keys are never exposed to the frontend.
+
+### Transaction environment is immutable
+
+Each transaction records the environment under which it was created (`payment_env` column). Switching environments never changes the classification of existing transactions:
+- An order created in Test Mode remains a test transaction
+- An order created in Live Mode remains a live transaction
+
+### Revenue isolation
+
+The analytics service and dashboard metrics automatically filter transactions by environment:
+- In **production** (`NODE_ENV=production`): only `payment_env = 'live'` transactions count toward revenue
+- In **development/test**: all transactions are counted so developers can see data
+
+The transactions page provides environment filter buttons (All / Test / Live) to separate simulated and real financial records.
+
+### New API endpoints
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/checkout/environment` | None | Active payment environment (public, used by QR checkout pages) |
+| GET | `/api/admin/payment-environment` | Admin | Active environment + readiness |
+| POST | `/api/admin/payment-environment/switch` | Admin | Switch environment with audit |
+| GET | `/api/admin/payment-environment/audit` | Admin | Environment change history |
+
+### New environment variables
+
+| Variable | Description |
+|---|---|
+| `PAYMENT_ENVIRONMENT` | Startup default (`test` or `live`). DB value takes precedence at runtime. Never set to `live` without all live credentials. |
+| `PAYSTACK_TEST_SECRET_KEY` | Paystack test key (`sk_test_...`). Alias for `PAYSTACK_SECRET_KEY`. |
+| `PAYSTACK_LIVE_SECRET_KEY` | Paystack live key (`sk_live_...`). Required before Live Mode can be activated. Never commit. |
+| `PAYSTACK_TEST_WEBHOOK_SECRET` | Webhook signing secret for test environment. Alias for `PAYSTACK_WEBHOOK_SECRET`. |
+| `PAYSTACK_LIVE_WEBHOOK_SECRET` | Webhook signing secret for live environment. |
+
+### New migration
+
+`0014_payment_environment` adds:
+- `platform_settings` table — platform-wide key/value configuration, seeded with `payment_environment = 'test'`
+- `payment_environment_audit` table — immutable audit log of every environment change
+- `payment_env` column on `transactions` — records the environment at transaction creation time; backfilled to `'test'` for all existing rows
+
+### Deployment checklist before activating Live Mode
+
+Do not activate Live Mode until all of the following are verified:
+
+- [ ] `PAYSTACK_LIVE_SECRET_KEY` (`sk_live_...`) set in backend environment only
+- [ ] `PAYSTACK_LIVE_WEBHOOK_SECRET` set in backend environment only
+- [ ] Live webhook URL registered in Paystack dashboard: `https://<api-host>/api/webhooks/paystack`
+- [ ] All merchants have completed settlement verification (verified subaccounts)
+- [ ] Migration `0014_payment_environment` applied to production database
+- [ ] Admin user exists in production (`UPDATE users SET role = 'admin' WHERE email = ...`)
+- [ ] `PAYSTACK_SUBACCOUNTS_REQUIRED=true` confirmed in production
+- [ ] Test Mode confirmed as current environment before switch
+- [ ] A written reason prepared for the audit log
+- [ ] No pending test-mode transactions that could be confused with live
+
+**Switch procedure:**
+1. Log in as an admin user
+2. Navigate to Settings → Payment Settings
+3. Click "Switch to Live Mode"
+4. Enter a clear reason (this is recorded permanently)
+5. Confirm the switch
+6. Verify the green LIVE MODE badge appears throughout the dashboard
+7. Test a small real payment end-to-end before announcing live status
+
+---
+
 ## Test and toolchain repair (2026-12-02)
 
 A full `pnpm test` run initially failed wholesale: 159 of 220 backend tests failed with `AggregateError`/timeout because the remote Neon `-pooler` endpoint in `packages/backend/.env` stopped answering the Postgres TLS handshake (TCP connected, handshake never completed — provider-side incident, since recovered), and even the direct endpoint's ~200 ms per-query latency cannot fit Jest's 5-second per-test timeout. Fixes made:

@@ -179,6 +179,7 @@ export async function createOrderFromCart(
   storeId: string,
   storeSlug: string,
   input: CheckoutRequest,
+  paymentEnv: 'test' | 'live' = 'test',
 ): Promise<CheckoutResponse> {
   // Collapse repeated product IDs before checking stock. A client can submit
   // duplicate lines even though the storefront UI normally emits one line per
@@ -354,9 +355,9 @@ export async function createOrderFromCart(
 
     await client.query(
       `INSERT INTO transactions
-         (store_id, order_id, payment_token, status, amount_cents, currency, expires_at)
-       VALUES ($1, $2, $3, 'awaiting_payment', $4, $5, $6)`,
-      [storeId, orderId, paymentToken, totalCents, currency, expiresAt.toISOString()],
+         (store_id, order_id, payment_token, status, amount_cents, currency, expires_at, payment_env)
+       VALUES ($1, $2, $3, 'awaiting_payment', $4, $5, $6, $7)`,
+      [storeId, orderId, paymentToken, totalCents, currency, expiresAt.toISOString(), paymentEnv],
     );
 
     await client.query('COMMIT');

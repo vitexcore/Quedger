@@ -35,6 +35,7 @@ import {
 } from '../services/paystackService.js';
 import { isValidAmountKobos } from '../utils/currency.js';
 import { config } from '../config.js';
+import { getActivePaymentEnvironment } from '../services/paymentEnvironmentService.js';
 
 export const checkoutRouter: Router = Router();
 export const storefrontRouter: Router = Router();
@@ -93,7 +94,7 @@ checkoutRouter.post(
         items: items as Array<{ productId: string; quantity: number }>,
         ...(customerName !== undefined ? { customerName: customerName as string } : {}),
         ...(customerEmail !== undefined ? { customerEmail: customerEmail as string } : {}),
-      });
+      }, await getActivePaymentEnvironment());
 
       const body: ApiSuccess<CheckoutResponse> = { ok: true, data: result };
       return res.status(201).json(body);
@@ -382,13 +383,15 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       order_id: string;
       order_type: string;
       store_name: string;
+      payment_env: string;
     }>(
       hasOrderType
         ? `SELECT t.payment_token, t.status, t.amount_cents, t.currency,
                   t.expires_at, t.paid_at, t.paystack_authorization_url,
                   o.reference AS order_reference, o.id AS order_id,
                   COALESCE(o.order_type, 'cart') AS order_type,
-                  s.name AS store_name
+                  s.name AS store_name,
+                  COALESCE(t.payment_env, 'test') AS payment_env
            FROM transactions t
            JOIN orders o ON o.id = t.order_id
            JOIN stores s ON s.id = t.store_id
@@ -397,7 +400,8 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
                   t.expires_at, t.paid_at, t.paystack_authorization_url,
                   o.reference AS order_reference, o.id AS order_id,
                   'cart'::text AS order_type,
-                  s.name AS store_name
+                  s.name AS store_name,
+                  'test'::text AS payment_env
            FROM transactions t
            JOIN orders o ON o.id = t.order_id
            JOIN stores s ON s.id = t.store_id
@@ -464,7 +468,10 @@ checkoutRouter.get('/status/:token', statusRateLimit, async (req: Request, res: 
       paidAt: row.paid_at,
       paystackAuthorizationUrl: row.paystack_authorization_url,
       orderItems,
-      isTestMode: config.enableTestPayment,
+      // isTestMode is true only when this transaction was created in test mode
+      // AND the backend test payment simulator is enabled.
+      // The client must only show the "Confirm Test Payment" button when this is true.
+      isTestMode: row.payment_env === 'test' && config.enableTestPayment,
     };
 
     const body: ApiSuccess<PaymentStatusResponse> = { ok: true, data };
@@ -520,9 +527,11 @@ checkoutRouter.post('/test-confirm', checkoutRateLimit, async (req: Request, res
       currency: string;
       expires_at: string | null;
       order_status: string;
+      payment_env: string;
     }>(
       `SELECT t.id, t.order_id, t.store_id, t.status, t.amount_cents,
-              t.currency, t.expires_at, o.status AS order_status
+              t.currency, t.expires_at, o.status AS order_status,
+              COALESCE(t.payment_env, 'test') AS payment_env
        FROM transactions t
        JOIN orders o ON o.id = t.order_id
        WHERE t.payment_token = $1
@@ -543,6 +552,17 @@ checkoutRouter.post('/test-confirm', checkoutRateLimit, async (req: Request, res
       await client.query('ROLLBACK');
       const body: ApiSuccess<{ confirmed: boolean }> = { ok: true, data: { confirmed: true } };
       return res.status(200).json(body);
+    }
+
+    // Reject if the transaction was created in live mode
+    if (txn.payment_env === 'live') {
+      await client.query('ROLLBACK');
+      const body: ApiError = {
+        ok: false,
+        code: 'NOT_AVAILABLE',
+        message: 'Test payment confirmation is not available for live-mode transactions.',
+      };
+      return res.status(403).json(body);
     }
 
     // Reject terminal states other than paid
@@ -863,5 +883,33 @@ webhookRouter.post('/paystack', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[webhook] processing error:', err instanceof Error ? err.message : String(err));
     return res.status(500).json({ ok: false });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Public payment environment: GET /api/checkout/environment
+// Returns the active payment environment only — no credentials or admin detail.
+// Used by public-facing checkout pages (QR landing, payment page) to show
+// the correct TEST/LIVE indicator before the first payment status call.
+// ---------------------------------------------------------------------------
+checkoutRouter.get('/environment', async (_req: Request, res: Response) => {
+  try {
+    const environment = await getActivePaymentEnvironment();
+    const body: ApiSuccess<{ environment: typeof environment; isTest: boolean }> = {
+      ok: true,
+      data: {
+        environment,
+        isTest: environment === 'test',
+      },
+    };
+    return res.status(200).json(body);
+  } catch (err) {
+    console.error('[checkout] environment error:', err instanceof Error ? err.message : String(err));
+    // Fail safe: return test mode if the DB isn't reachable
+    const body: ApiSuccess<{ environment: 'test'; isTest: boolean }> = {
+      ok: true,
+      data: { environment: 'test', isTest: true },
+    };
+    return res.status(200).json(body);
   }
 });

@@ -63,6 +63,9 @@ export function MerchantQRPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Active payment environment (server-authoritative)
+  const [isTestMode, setIsTestMode] = useState<boolean | null>(null);
+
   // Top-level screen flow
   const [screen, setScreen] = useState<Screen>('shop');
 
@@ -70,12 +73,16 @@ export function MerchantQRPage() {
   const [paymentToken, setPaymentToken] = useState<string | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatusResponse | null>(null);
 
-  // Load merchant info on mount
+  // Load merchant info and environment on mount
   useEffect(() => {
     if (!qrId) { setLoadError('Invalid QR code.'); setLoading(false); return; }
-    api.qr.getMerchant(qrId).then((res) => {
-      if (res.ok) setMerchant(res.data);
-      else setLoadError(res.message);
+    Promise.all([
+      api.qr.getMerchant(qrId),
+      api.checkout.getEnvironment(),
+    ]).then(([merchantRes, envRes]) => {
+      if (merchantRes.ok) setMerchant(merchantRes.data);
+      else setLoadError(merchantRes.message);
+      if (envRes.ok) setIsTestMode(envRes.data.isTest);
       setLoading(false);
     });
   }, [qrId]);
@@ -147,8 +154,8 @@ export function MerchantQRPage() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-4xl px-4 sm:px-6 py-6">
-        {/* TEST MODE banner */}
-        <TestModeBanner />
+        {/* TEST/LIVE MODE banner — server-driven */}
+        <TestModeBanner isTest={isTestMode} />
 
         {screen === 'shop' && (
           <ShopScreen
@@ -179,12 +186,20 @@ export function MerchantQRPage() {
 }
 
 // ---------------------------------------------------------------------------
-// TEST MODE banner
+// TEST MODE banner — server-driven
 // ---------------------------------------------------------------------------
-function TestModeBanner() {
+function TestModeBanner({ isTest }: { isTest: boolean | null }) {
+  if (isTest === null) return null; // Loading — don't flash incorrect banner
+  if (isTest) {
+    return (
+      <div className="mb-5 rounded-lg border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+        <strong>TEST MODE — Paystack sandbox.</strong> No real funds will be transferred.
+      </div>
+    );
+  }
   return (
-    <div className="mb-5 rounded-lg border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-300">
-      <strong>Paystack test mode.</strong> No real funds will be transferred.
+    <div className="mb-5 rounded-lg border border-green-200 dark:border-green-800/50 bg-green-50 dark:bg-green-900/20 px-4 py-2.5 text-xs text-green-800 dark:text-green-300">
+      <strong>LIVE MODE — Real Paystack payments.</strong> Funds will be transferred to the merchant on confirmed payment.
     </div>
   );
 }

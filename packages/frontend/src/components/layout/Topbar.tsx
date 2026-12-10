@@ -1,5 +1,6 @@
 import { ThemeToggle } from '../ui/ThemeToggle.tsx';
 import { Logo } from '../ui/Logo.js';
+import { PaymentEnvironmentBadge } from '../ui/PaymentEnvironmentBadge.js';
 
 interface TopbarProps {
   onMenuClick: () => void;
@@ -13,6 +14,7 @@ export function Topbar({ onMenuClick, sidebarOpen }: TopbarProps) {
       <Logo variant="icon" className="h-8 w-8 lg:hidden" />
 
       <div className="ml-auto flex items-center gap-1.5">
+        <PaymentEnvironmentBadge size="xs" />
         <ThemeToggle />
 
         {/* Hamburger — right side, mobile/tablet only */}

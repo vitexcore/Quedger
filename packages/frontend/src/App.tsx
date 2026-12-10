@@ -2,6 +2,8 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout.tsx';
 import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import { CartProvider } from './lib/cart.js';
+import { useAuth } from './lib/auth.js';
+import { PaymentEnvProvider } from './lib/paymentEnv.js';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx';
@@ -15,11 +17,21 @@ import { TransactionsPage } from './pages/TransactionsPage.tsx';
 import { CheckoutPage } from './pages/CheckoutPage.tsx';
 import { AssistantPage } from './pages/AssistantPage.tsx';
 import { StoreSettingsPage } from './pages/StoreSettingsPage.tsx';
+import { PaymentSettingsPage } from './pages/PaymentSettingsPage.tsx';
 import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { StorefrontPage } from './pages/StorefrontPage.tsx';
 import { CheckoutFormPage } from './pages/CheckoutFormPage.tsx';
 import { PaymentPage } from './pages/PaymentPage.tsx';
 import { CookieNotice } from './components/ui/CookieNotice.tsx';
+
+function AuthenticatedApp() {
+  const { user } = useAuth();
+  return (
+    <PaymentEnvProvider isAdmin={user?.role === 'admin'}>
+      <AppLayout />
+    </PaymentEnvProvider>
+  );
+}
 
 export default function App() {
   return (
@@ -68,7 +80,7 @@ export default function App() {
         <Route
           element={
             <ProtectedRoute>
-              <AppLayout />
+              <AuthenticatedApp />
             </ProtectedRoute>
           }
           handle={{ title: 'Quedger' }}
@@ -80,6 +92,7 @@ export default function App() {
           <Route path="/checkout" element={<CheckoutPage />} handle={{ title: 'Checkout' }} />
           <Route path="/assistant" element={<AssistantPage />} handle={{ title: 'AI Assistant' }} />
           <Route path="/settings" element={<StoreSettingsPage />} handle={{ title: 'Store Settings' }} />
+          <Route path="/settings/payment" element={<PaymentSettingsPage />} handle={{ title: 'Payment Settings' }} />
         </Route>
 
         {/* Catch-all */}

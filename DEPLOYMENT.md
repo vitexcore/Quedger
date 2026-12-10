@@ -52,9 +52,7 @@ Set these values in the backend service environment (not in frontend build setti
 | `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret (`whsec_...`) for timestamped `Paystack-Signature` validation; keep blank only while using the legacy signed header |
 | `AI_API_KEY` | Optional server-side provider key; omit to use deterministic fallback responses |
 | `AI_MODEL` / `AI_MAX_TOKENS` | Optional model and response budget |
-| `ANALYTICS_TIMEZONE` | Optional IANA timezone; defaults to `Africa/Lagos` |
-
-The checked-in `packages/backend/.env.example` contains local-only defaults. Do not copy those HTTP origins or `DB_SSL=false` into production. `packages/frontend/.env.example` contains only the public API-origin placeholder. Set secrets in Render's service environment; do not put secret values in `render.yaml` or browser-facing `VITE_` variables. With subaccounts required, omitting `PAYSTACK_SECRET_KEY` intentionally blocks post-login settlement verification and checkout; account registration still succeeds without bank details.
+| `ANALYTICS_TIMEZONE` | Optional IANA timezone; defaults to `Africa/Lagos` | Do not copy those HTTP origins or `DB_SSL=false` into production. `packages/frontend/.env.example` contains only the public API-origin placeholder. Set secrets in Render's service environment; do not put secret values in `render.yaml` or browser-facing `VITE_` variables. With subaccounts required, omitting `PAYSTACK_SECRET_KEY` intentionally blocks post-login settlement verification and checkout; account registration still succeeds without bank details.
 
 ## Database migration and rollback
 
@@ -104,6 +102,34 @@ The deployment manifests are operational templates, not evidence of production r
 - `pnpm lint` could not run because ESLint is not installed in this workspace.
 
 No external Vercel/Railway deployment, production database TLS handshake, domain/CORS configuration, webhook delivery, backup restore, or production-sized load test was performed.
+
+## Payment environment management — deployment notes
+
+Migration `0014_payment_environment` must be applied before the payment environment UI or admin API will work. It is included in the versioned migration set and runs automatically via `pnpm db:migrate`. The migration:
+
+- Creates `platform_settings` and seeds `payment_environment = 'test'`
+- Creates `payment_environment_audit` for the immutable environment change history
+- Adds `payment_env` column to `transactions` (backfills existing rows as `'test'`)
+
+**New backend environment variables** (see `.env.example` for full detail):
+
+| Variable | Required for Live Mode | Notes |
+|---|---|---|
+| `PAYMENT_ENVIRONMENT` | No | Startup default (`test`). DB value takes precedence. |
+| `PAYSTACK_TEST_SECRET_KEY` | No | Alias for `PAYSTACK_SECRET_KEY`. |
+| `PAYSTACK_LIVE_SECRET_KEY` | **Yes** | `sk_live_...`. Server-side only. Never commit. |
+| `PAYSTACK_TEST_WEBHOOK_SECRET` | No | Alias for `PAYSTACK_WEBHOOK_SECRET`. |
+| `PAYSTACK_LIVE_WEBHOOK_SECRET` | **Yes** | Required for live webhook signature verification. |
+
+Admin role must be assigned manually:
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'your-admin@example.com';
+```
+
+The `PAYSTACK_LIVE_SECRET_KEY` is validated server-side before Live Mode can be activated. If it is absent or not a `sk_live_...` key, the switch is blocked with `422 LIVE_CREDENTIALS_MISSING`. Secret keys are never returned through any API response.
+
+Do not set `PAYMENT_ENVIRONMENT=live` on a new deployment unless all live credentials and merchant verification are confirmed. The default (`test`) is safe.
 
 ## Merchant subaccount implementation checks (2026-11-29)
 

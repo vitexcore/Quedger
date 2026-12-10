@@ -30,6 +30,7 @@ import { apiRouter } from './routes/api.js';
 import { authRouter } from './routes/auth.js';
 import { checkoutRouter, storefrontRouter, webhookRouter } from './routes/checkout.js';
 import { qrPublicRouter, qrMerchantRouter } from './routes/qrCheckout.js';
+import { adminRouter } from './routes/admin.js';
 import { sessionMiddleware } from './auth/session.js';
 import { doubleCsrfProtection, generateCsrfToken } from './auth/csrf.js';
 import type { ApiError, ApiSuccess } from '@quedger/shared';
@@ -259,6 +260,9 @@ export function createApp(): express.Application {
 
   // QR checkout — authenticated merchant routes (CSRF protected via /api/* doubleCsrfProtection)
   app.use('/api/merchant/qr', qrMerchantRouter);
+
+  // Admin platform routes — require admin role (CSRF protected via /api/* doubleCsrfProtection)
+  app.use('/api/admin', adminRouter);
 
   // Protected merchant API routes — requireAuth is applied globally inside apiRouter
   app.use('/api', apiRouter);

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { LoadingSpinner } from '../components/ui/EmptyState.js';
 import { StatusBadge } from '../components/ui/StatusBadge.js';
@@ -425,7 +426,7 @@ export function StoreSettingsPage() {
 
           <p className="text-sm leading-5 text-slate-600 dark:text-slate-300">{verification.message}</p>
 
-          {verification.status === 'verified' ? (
+      {verification.status === 'verified' ? (
             <div className="alert-success" role="status">
               Settlement account is verified. Quedger stores only the Paystack subaccount reference, not your full account number.
             </div>
@@ -574,6 +575,20 @@ export function StoreSettingsPage() {
           )}
         </section>
       )}
+
+      {/* ── Payment Settings link ── */}
+      <section className="card space-y-3" aria-labelledby="payment-settings-link-title">
+        <h2 id="payment-settings-link-title" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Payment Settings
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Manage payment environment (Test Mode / Live Mode) and view the environment change history.
+        </p>
+        <Link to="/settings/payment" className="btn-secondary text-sm inline-flex items-center gap-2">
+          <span>Open Payment Settings</span>
+          <span aria-hidden="true">→</span>
+        </Link>
+      </section>
     </div>
   );
 }

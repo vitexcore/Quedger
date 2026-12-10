@@ -73,11 +73,18 @@ apiRouter.get('/dashboard', async (req: Request, res: Response) => {
 // parameter is ignored, so merchants cannot request another store's analytics.
 apiRouter.get('/analytics/sales', async (req: Request, res: Response) => {
   try {
+    // env query parameter lets merchants filter by payment environment.
+    // Default: 'live' in production, 'all' in development/test.
+    const rawEnv = req.query['env'];
+    const envFilter: 'live' | 'test' | 'all' =
+      rawEnv === 'live' ? 'live' : rawEnv === 'test' ? 'test' : rawEnv === 'all' ? 'all'
+        : config.env === 'production' ? 'live' : 'all';
+
     const analytics = await getSalesAnalytics(req.user!.storeId!, {
       preset: req.query['preset'],
       start: req.query['start'],
       end: req.query['end'],
-    });
+    }, envFilter);
     const body: ApiSuccess<typeof analytics> = { ok: true, data: analytics };
     res.status(200).json(body);
   } catch (err) {
@@ -744,7 +751,8 @@ apiRouter.get('/transactions', async (req: Request, res: Response) => {
     const result = await query(
       `SELECT t.id, t.store_id, t.order_id, o.reference AS order_reference,
               t.status, t.amount_cents, t.currency, t.expires_at, t.paid_at,
-              t.created_at, t.updated_at
+              t.created_at, t.updated_at,
+              COALESCE(t.payment_env, 'test') AS payment_env
        FROM transactions t
        JOIN orders o ON o.id = t.order_id
        WHERE t.store_id = $1

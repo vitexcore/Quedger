@@ -4,11 +4,15 @@
  * Rules (per spec):
  *  - Revenue and order count include only confirmed orders with a paid
  *    transaction, in the store's default currency.
+ *  - In production, only live-mode transactions (payment_env = 'live') are
+ *    counted as revenue. Test transactions are excluded from real revenue.
+ *  - In development/test environments, all transactions are counted.
  *  - Low-stock = products with stock_quantity <= low_stock_threshold (non-archived).
  *  - Recent orders = last 5 orders (any status) for the activity feed.
  */
 
 import { query } from '../db/pool.js';
+import { config } from '../config.js';
 import type { DashboardMetrics, OrderStatus } from '@quedger/shared';
 
 interface MetricsRow {
@@ -29,18 +33,24 @@ interface RecentOrderRow {
 }
 
 export async function getDashboardMetrics(storeId: string): Promise<DashboardMetrics> {
+  // In production, only count live-mode transactions to prevent test revenue
+  // from appearing in real business metrics.
+  const envFilter = config.env === 'production' ? "AND t.payment_env = 'live'" : '';
+
   // Single aggregated query for metrics — join stores to pick up the default currency
   const metricsResult = await query<MetricsRow & { default_currency: string }>(
     `SELECT
        COALESCE(SUM(CASE WHEN o.status = 'confirmed'
                            AND o.currency = s.default_currency
                            AND EXISTS (SELECT 1 FROM transactions t
-                                       WHERE t.order_id = o.id AND t.status = 'paid')
+                                       WHERE t.order_id = o.id AND t.status = 'paid'
+                                       ${envFilter})
                          THEN o.total_cents ELSE 0 END), 0) AS total_revenue_cents,
        COUNT(DISTINCT CASE WHEN o.status = 'confirmed'
                              AND o.currency = s.default_currency
                              AND EXISTS (SELECT 1 FROM transactions t
-                                         WHERE t.order_id = o.id AND t.status = 'paid')
+                                         WHERE t.order_id = o.id AND t.status = 'paid'
+                                         ${envFilter})
                            THEN o.id END) AS confirmed_order_count,
        (SELECT COUNT(*) FROM products WHERE store_id = $1 AND status = 'active')         AS active_product_count,
        (SELECT COUNT(*) FROM products

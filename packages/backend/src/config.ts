@@ -90,6 +90,17 @@ export const config = {
   // signature remains supported while the Paystack secret key is active.
   paystackWebhookSecret: process.env['PAYSTACK_WEBHOOK_SECRET'] ?? null,
 
+  // Separate test and live Paystack credentials.
+  // PAYSTACK_SECRET_KEY remains as a backward-compat alias for the test key.
+  paystackTestSecretKey: process.env['PAYSTACK_TEST_SECRET_KEY'] ?? process.env['PAYSTACK_SECRET_KEY'] ?? null,
+  paystackLiveSecretKey: process.env['PAYSTACK_LIVE_SECRET_KEY'] ?? null,
+  paystackTestWebhookSecret: process.env['PAYSTACK_TEST_WEBHOOK_SECRET'] ?? process.env['PAYSTACK_WEBHOOK_SECRET'] ?? null,
+  paystackLiveWebhookSecret: process.env['PAYSTACK_LIVE_WEBHOOK_SECRET'] ?? null,
+
+  // Active payment environment. Overridden at runtime from platform_settings DB table.
+  // This env var sets the startup default only; the DB value takes precedence.
+  paymentEnvironmentDefault: (process.env['PAYMENT_ENVIRONMENT'] === 'live' ? 'live' : 'test') as 'test' | 'live',
+
   // Callback URL for Paystack redirect after payment (must be a trusted, configured URL).
   // The callback does NOT mark payment as successful — webhook verification does.
   paystackCallbackUrl: optional('PAYSTACK_CALLBACK_URL', 'https://quedger.onrender.com/api/checkout/paystack/callback'),
@@ -201,8 +212,12 @@ if (config.env === 'production') {
   ) {
     throw new Error('PAYSTACK_CALLBACK_URL must be the public HTTPS backend callback endpoint in production');
   }
-  if (config.paystackSecretKey && !config.paystackSecretKey.startsWith('sk_test_')) {
-    throw new Error('Only Paystack test keys are supported; live keys are not accepted');
+  // Allow live keys only when PAYMENT_ENVIRONMENT=live is explicitly set
+  if (config.paystackTestSecretKey && !config.paystackTestSecretKey.startsWith('sk_test_')) {
+    throw new Error('PAYSTACK_TEST_SECRET_KEY must be a Paystack test key (sk_test_...).');
+  }
+  if (config.paystackLiveSecretKey && !config.paystackLiveSecretKey.startsWith('sk_live_')) {
+    throw new Error('PAYSTACK_LIVE_SECRET_KEY must be a Paystack live key (sk_live_...).');
   }
 }
 

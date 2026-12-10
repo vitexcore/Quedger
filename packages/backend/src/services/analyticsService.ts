@@ -184,6 +184,7 @@ function mapProductRows(rows: ProductRow[]): SalesProductPerformance[] {
 export async function getSalesAnalytics(
   storeId: string,
   input: SalesAnalyticsQuery = {},
+  envFilter: 'live' | 'test' | 'all' = config.env === 'production' ? 'live' : 'all',
 ): Promise<SalesAnalytics> {
   const timeZone = config.analyticsTimeZone;
   const range = resolveRange(input, timeZone);
@@ -191,6 +192,15 @@ export async function getSalesAnalytics(
 
   const comparisonStart = addDays(range.start, -rangeDays);
   const comparisonEnd = addDays(range.start, -1);
+
+  // payment_env filter: 'live' excludes test transactions from revenue,
+  // 'test' shows only test transactions, 'all' includes everything.
+  // In production the default is 'live' so test transactions never mix with real revenue.
+  const envClause = envFilter === 'live'
+    ? "AND t.payment_env = 'live'"
+    : envFilter === 'test'
+      ? "AND t.payment_env = 'test'"
+      : ''; // 'all' — no filter
 
   const storeResult = await query<{ default_currency: string }>(
     'SELECT default_currency FROM stores WHERE id = $1',
@@ -220,6 +230,7 @@ export async function getSalesAnalytics(
          AND t.paid_at IS NOT NULL
          AND t.paid_at >= ($6::date AT TIME ZONE $3::text)
          AND t.paid_at < (($5::date + 1) AT TIME ZONE $3::text)
+         ${envClause}
        GROUP BY o.id, o.total_cents
      )
      SELECT
@@ -256,6 +267,7 @@ export async function getSalesAnalytics(
          AND t.paid_at IS NOT NULL
          AND t.paid_at >= ($4::date AT TIME ZONE $3::text)
          AND t.paid_at < (($5::date + 1) AT TIME ZONE $3::text)
+         ${envClause}
        GROUP BY o.id, o.total_cents
      )
      SELECT
@@ -282,6 +294,7 @@ export async function getSalesAnalytics(
          AND t.paid_at IS NOT NULL
          AND t.paid_at >= ($4::date AT TIME ZONE $3::text)
          AND t.paid_at < (($5::date + 1) AT TIME ZONE $3::text)
+         ${envClause}
        GROUP BY o.id
      )
      SELECT
@@ -368,6 +381,11 @@ export async function getSalesAnalytics(
     `Sales are dated by the first verified payment time and grouped by calendar day in ${timeZone}.`,
     `Only orders in the store's current default currency (${currency}) are included.`,
   ];
+  if (envFilter === 'live') {
+    limitations.push('Only verified live-mode Paystack payments are counted. Test transactions are excluded from revenue.');
+  } else if (envFilter === 'test') {
+    limitations.push('Only test-mode transactions are shown. These are simulated and do not represent real payments or revenue.');
+  }
   if (!config.paystackSecretKey) {
     limitations.push(
       'Paystack is not configured in this environment, so new payments cannot be verified and will not appear as completed sales.',

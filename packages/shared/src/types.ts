@@ -552,6 +552,36 @@ export interface PasswordResetVerifyResult {
 }
 
 // ---------------------------------------------------------------------------
+// Payment Environment
+// ---------------------------------------------------------------------------
+
+export type PaymentEnvironment = 'test' | 'live';
+
+export interface PaymentEnvironmentStatus {
+  environment: PaymentEnvironment;
+  readiness: {
+    testReady: boolean;
+    liveReady: boolean;
+    liveRequirements: string[];
+  };
+}
+
+export interface EnvironmentSwitchResult {
+  previous: PaymentEnvironment;
+  current: PaymentEnvironment;
+  switchedAt: string;
+}
+
+export interface EnvironmentAuditEntry {
+  id: string;
+  changedByEmail: string;
+  previousEnv: PaymentEnvironment;
+  newEnv: PaymentEnvironment;
+  reason: string | null;
+  createdAt: string;
+}
+
+// ---------------------------------------------------------------------------
 // AI Assistant
 // ---------------------------------------------------------------------------
 

@@ -31,6 +31,9 @@ import type {
   SettlementVerification,
   MerchantQRInfo,
   ManualCheckoutResponse,
+  PaymentEnvironmentStatus,
+  EnvironmentSwitchResult,
+  EnvironmentAuditEntry,
 } from '@quedger/shared';
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim() ?? '';
@@ -192,6 +195,7 @@ export interface TransactionRow {
   expires_at: string | null;
   paid_at: string | null;
   created_at: string;
+  payment_env?: string;
 }
 
 export interface StockAdjustResult {
@@ -397,6 +401,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ paymentToken }),
       }),
+    /** Get current payment environment (public, no auth). */
+    getEnvironment: () =>
+      apiFetch<{ environment: 'test' | 'live'; isTest: boolean }>('/api/checkout/environment'),
   },
 
   qr: {
@@ -430,5 +437,21 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ confirm: true }),
       }),
+  },
+
+  admin: {
+    getPaymentEnvironment: () =>
+      apiFetch<PaymentEnvironmentStatus>('/api/admin/payment-environment'),
+    switchPaymentEnvironment: (data: {
+      environment: 'test' | 'live';
+      reason: string;
+      confirm: true;
+    }) =>
+      apiFetch<EnvironmentSwitchResult>('/api/admin/payment-environment/switch', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    getAuditLog: () =>
+      apiFetch<EnvironmentAuditEntry[]>('/api/admin/payment-environment/audit'),
   },
 };

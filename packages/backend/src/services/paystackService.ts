@@ -78,7 +78,7 @@ const PAYSTACK_BASE_URL = 'https://api.paystack.co';
 const REQUEST_TIMEOUT_MS = 15_000;
 
 function getSecretKey(): string | null {
-  return config.paystackSecretKey ?? null;
+  return config.paystackTestSecretKey ?? null;
 }
 
 export function isPaystackTestKey(key: string | null): boolean {
@@ -87,7 +87,7 @@ export function isPaystackTestKey(key: string | null): boolean {
 }
 
 function isConfigured(): boolean {
-  return isPaystackTestKey(getSecretKey());
+  return isPaystackTestKey(config.paystackTestSecretKey);
 }
 
 // ---------------------------------------------------------------------------
