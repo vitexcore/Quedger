@@ -27,6 +27,8 @@ import type {
   AssistantResponse,
   InventoryAlerts,
   RestockRecommendations,
+  SettlementBanksResponse,
+  SettlementVerification,
 } from '@quedger/shared';
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim() ?? '';
@@ -205,26 +207,10 @@ export const api = {
 
   auth: {
     getCsrfToken: () => fetchCsrfToken(),
-    payoutSetup: () => apiFetch<{ required: boolean; available: boolean; banks: Array<{ name: string; code: string }> }>('/api/auth/payout-setup'),
-    register: (
-      email: string,
-      password: string,
-      storeName: string,
-      payout?: { bankCode: string; accountNumber: string; accountName: string; consent: boolean },
-    ) =>
+    register: (email: string, password: string, storeName: string) =>
       apiFetch<AuthSession>('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({
-          email,
-          password,
-          storeName,
-          ...(payout ? {
-            bankCode: payout.bankCode,
-            accountNumber: payout.accountNumber,
-            accountName: payout.accountName,
-            payoutConsent: payout.consent,
-          } : {}),
-        }),
+        body: JSON.stringify({ email, password, storeName }),
       }),
     login: (email: string, password: string) =>
       apiFetch<AuthSession>('/api/auth/login', {
@@ -239,6 +225,23 @@ export const api = {
     get: () => apiFetch<Store>('/api/store'),
     update: (data: Partial<{ name: string; description: string | null; contactEmail: string | null; address: string | null; defaultCurrency: string }>) =>
       apiFetch<Store>('/api/store', { method: 'PATCH', body: JSON.stringify(data) }),
+  },
+
+  settlement: {
+    banks: () => apiFetch<SettlementBanksResponse>('/api/settlement/banks'),
+    getVerification: () => apiFetch<SettlementVerification>('/api/settlement/verification'),
+    submitVerification: (data: {
+      bankCode: string;
+      accountNumber: string;
+      accountName: string;
+      payoutConsent: true;
+      contactEmail?: string | null;
+      address?: string | null;
+    }) =>
+      apiFetch<SettlementVerification>('/api/settlement/verification', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   },
 
   dashboard: {

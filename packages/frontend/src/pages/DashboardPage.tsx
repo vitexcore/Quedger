@@ -8,25 +8,32 @@ import { SalesAnalyticsPanel } from '../components/analytics/SalesAnalyticsPanel
 import { InventoryAlertsSection } from '../components/inventory/InventoryAlertsSection.js';
 import { RestockRecommendationsSection } from '../components/inventory/RestockRecommendationsSection.js';
 import { formatCurrency, formatDate } from '../lib/currency.js';
-import type { DashboardMetrics } from '@quedger/shared';
+import type { DashboardMetrics, SettlementVerification } from '@quedger/shared';
 
 export function DashboardPage() {
   const { user } = useAuth();
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [settlement, setSettlement] = useState<SettlementVerification | null>(null);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    api.dashboard.get().then((res) => {
+    Promise.all([
+      api.dashboard.get(),
+      api.settlement.getVerification(),
+    ]).then(([dashboardRes, settlementRes]) => {
       if (!mounted) return;
-      if (res.ok) setMetrics(res.data);
-      else setError(res.message);
+      if (dashboardRes.ok) setMetrics(dashboardRes.data);
+      else setError(dashboardRes.message);
+      if (settlementRes.ok) setSettlement(settlementRes.data);
       setLoading(false);
     });
     return () => { mounted = false; };
   }, []);
+
+  const showSettlementCta = settlement && settlement.status !== 'verified';
 
   return (
     <div className="space-y-6">
@@ -49,6 +56,34 @@ export function DashboardPage() {
 
       {error && (
         <div className="alert-error" role="alert">{error}</div>
+      )}
+
+      {showSettlementCta && (
+        <div
+          className={settlement.status === 'failed' ? 'alert-error' : 'alert-warning'}
+          role="status"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold">Merchant verification</span>
+                <StatusBadge
+                  status={settlement.status}
+                  label={
+                    settlement.status === 'incomplete' ? 'Incomplete'
+                      : settlement.status === 'pending' ? 'Pending review'
+                        : settlement.status === 'failed' ? 'Failed'
+                          : undefined
+                  }
+                />
+              </div>
+              <p className="text-sm leading-5">{settlement.message}</p>
+            </div>
+            <Link to="/settings#merchant-verification" className="btn-secondary shrink-0 self-start sm:self-center">
+              Complete verification
+            </Link>
+          </div>
+        </div>
       )}
 
       {/* ── Sales analytics ── */}

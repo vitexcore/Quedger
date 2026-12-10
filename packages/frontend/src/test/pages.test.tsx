@@ -45,6 +45,11 @@ vi.mock('../lib/api.js', () => ({
       alerts: vi.fn().mockResolvedValue({ ok: true, data: { alerts: [], counts: { outOfStock: 0, lowStock: 0, inactive: 0, total: 0, critical: 0 } } as InventoryAlerts }),
       restockRecommendations: vi.fn().mockResolvedValue({ ok: true, data: { recommendations: [], dataCoverageNote: '' } as RestockRecommendations }),
     },
+    settlement: {
+      getVerification: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
+      banks: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
+      submitVerification: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
+    },
   },
 }));
 // Mock useAuth so DashboardPage and CheckoutPage can render without an AuthProvider

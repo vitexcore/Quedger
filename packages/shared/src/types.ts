@@ -37,6 +37,30 @@ export interface Store {
   updatedAt: string;
 }
 
+/** Coarse merchant settlement verification status. Never includes bank account numbers. */
+export type SettlementStatus = 'incomplete' | 'pending' | 'verified' | 'failed';
+
+export interface SettlementVerification {
+  status: SettlementStatus;
+  /** When true, Paystack checkout requires a verified settlement account. */
+  requiredForCheckout: boolean;
+  /** False when Paystack test credentials are missing or bank list cannot be loaded. */
+  setupAvailable: boolean;
+  /** Whether a Paystack subaccount reference exists for this store. */
+  hasSubaccount: boolean;
+  storeName: string;
+  contactEmail: string | null;
+  address: string | null;
+  message: string;
+  updatedAt: string | null;
+}
+
+export interface SettlementBanksResponse {
+  requiredForCheckout: boolean;
+  available: boolean;
+  banks: Array<{ name: string; code: string }>;
+}
+
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------

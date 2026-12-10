@@ -48,13 +48,13 @@ Set these values in the backend service environment (not in frontend build setti
 | `CROSS_ORIGIN_COOKIES` | `false` for the default Vercel `/api` proxy (SameSite=Lax session/CSRF cookies). Set `true` only when the browser calls the Render API origin directly |
 | `PAYSTACK_CALLBACK_URL` | `https://<render-api-host>/api/checkout/paystack/callback` |
 | `PAYSTACK_SECRET_KEY` | Test secret key (`sk_test_...`) required for merchant subaccount onboarding and checkout; live keys are rejected |
-| `PAYSTACK_SUBACCOUNTS_REQUIRED` | `true` in production (default); set `true` in test environments to exercise merchant bank onboarding |
+| `PAYSTACK_SUBACCOUNTS_REQUIRED` | `true` in production (default); set `true` in test environments to require verified settlement before checkout. Bank details are collected after login in Store Settings, not during registration |
 | `PAYSTACK_WEBHOOK_SECRET` | Paystack webhook signing secret (`whsec_...`) for timestamped `Paystack-Signature` validation; keep blank only while using the legacy signed header |
 | `AI_API_KEY` | Optional server-side provider key; omit to use deterministic fallback responses |
 | `AI_MODEL` / `AI_MAX_TOKENS` | Optional model and response budget |
 | `ANALYTICS_TIMEZONE` | Optional IANA timezone; defaults to `Africa/Lagos` |
 
-The checked-in `packages/backend/.env.example` contains local-only defaults. Do not copy those HTTP origins or `DB_SSL=false` into production. `packages/frontend/.env.example` contains only the public API-origin placeholder. Set secrets in Render's service environment; do not put secret values in `render.yaml` or browser-facing `VITE_` variables. With subaccounts required, omitting `PAYSTACK_SECRET_KEY` intentionally blocks registration payout setup and checkout.
+The checked-in `packages/backend/.env.example` contains local-only defaults. Do not copy those HTTP origins or `DB_SSL=false` into production. `packages/frontend/.env.example` contains only the public API-origin placeholder. Set secrets in Render's service environment; do not put secret values in `render.yaml` or browser-facing `VITE_` variables. With subaccounts required, omitting `PAYSTACK_SECRET_KEY` intentionally blocks post-login settlement verification and checkout; account registration still succeeds without bank details.
 
 ## Database migration and rollback
 

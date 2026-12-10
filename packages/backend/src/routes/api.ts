@@ -1,9 +1,9 @@
 import { Router, Request, Response, IRouter } from 'express';
 import rateLimit from 'express-rate-limit';
-import type { ApiSuccess, ApiError, PaginatedData, ProductStatus, InventoryAlerts, RestockRecommendations } from '@quedger/shared';
+import type { ApiSuccess, ApiError, PaginatedData, ProductStatus, InventoryAlerts, RestockRecommendations, SettlementBanksResponse, SettlementVerification } from '@quedger/shared';
 import type { AssistantQuery, AssistantResponse } from '@quedger/shared';
 import { SUPPORTED_CURRENCIES, MAX_LENGTHS } from '@quedger/shared';
-import { isUuid, isNonEmptyString, isNonNegativeInt, isOneOf } from '@quedger/shared';
+import { isUuid, isNonEmptyString, isNonNegativeInt, isOneOf, isValidEmail } from '@quedger/shared';
 import {
   requireAuth, loadUser, requireStore,
   checkStoreOwnership, denyResourceAccess,
@@ -16,11 +16,26 @@ import { getInventorySummary, adjustStock, getInventoryAnalytics, getInventoryAl
 import { getDashboardMetrics } from '../services/dashboardService.js';
 import { getSalesAnalytics, AnalyticsValidationError } from '../services/analyticsService.js';
 import { queryAssistant, isAiConfigured } from '../services/aiService.js';
+import {
+  getSettlementBanks,
+  getSettlementVerification,
+  submitSettlementVerification,
+} from '../services/settlementService.js';
 
 export const apiRouter: IRouter = Router();
 
 // All /api/* routes require authentication + a store association.
 apiRouter.use(requireAuth, loadUser, requireStore);
+
+// Settlement verification calls Paystack — keep abuse-prone POSTs bounded.
+const settlementSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  skip: () => config.env === 'test',
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, code: 'RATE_LIMITED', message: 'Too many settlement verification attempts. Please try again later.' },
+});
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -147,6 +162,109 @@ apiRouter.patch('/store', async (req: Request, res: Response) => {
     console.error('[store] patch error:', err instanceof Error ? err.message : String(err));
     const body: ApiError = { ok: false, code: 'INTERNAL_ERROR', message: 'Failed to update store.' };
     res.status(500).json(body);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Settlement verification (post-login; never required for account creation)
+// ---------------------------------------------------------------------------
+// Bank account numbers are validated with Paystack and used only to create or
+// update a subaccount. Responses never include full account numbers.
+
+apiRouter.get('/settlement/banks', async (_req: Request, res: Response) => {
+  try {
+    const data = await getSettlementBanks();
+    const body: ApiSuccess<SettlementBanksResponse> = { ok: true, data };
+    res.status(200).json(body);
+  } catch (err) {
+    console.error('[settlement] banks error:', err instanceof Error ? err.message : String(err));
+    const body: ApiError = { ok: false, code: 'INTERNAL_ERROR', message: 'Failed to load settlement banks.' };
+    res.status(500).json(body);
+  }
+});
+
+apiRouter.get('/settlement/verification', async (req: Request, res: Response) => {
+  try {
+    const verification = await getSettlementVerification(req.user!.storeId!);
+    if (!verification) {
+      const body: ApiError = { ok: false, code: 'NOT_FOUND', message: 'Store not found.' };
+      return res.status(404).json(body);
+    }
+    const body: ApiSuccess<SettlementVerification> = { ok: true, data: verification };
+    res.status(200).json(body);
+  } catch (err) {
+    console.error('[settlement] verification get error:', err instanceof Error ? err.message : String(err));
+    const body: ApiError = { ok: false, code: 'INTERNAL_ERROR', message: 'Failed to load settlement verification.' };
+    res.status(500).json(body);
+  }
+});
+
+apiRouter.post('/settlement/verification', settlementSubmitLimiter, async (req: Request, res: Response) => {
+  const storeId = req.user!.storeId!;
+  const merchantEmail = req.user!.email;
+  const { bankCode, accountNumber, accountName, payoutConsent, contactEmail, address } = req.body as Record<string, unknown>;
+
+  const errors: string[] = [];
+  // Paystack bank codes are mostly numeric but include alphanumeric values
+  // such as "035A", "MFB50094", and "FC40163".
+  if (typeof bankCode !== 'string' || !/^[A-Za-z0-9]{2,12}$/.test(bankCode)) {
+    errors.push('Select a valid bank.');
+  }
+  if (typeof accountNumber !== 'string' || !/^\d{10}$/.test(accountNumber)) {
+    errors.push('Enter a valid 10-digit bank account number.');
+  }
+  if (!isNonEmptyString(accountName, 120)) {
+    errors.push('Enter the account holder name shown by your bank.');
+  }
+  if (payoutConsent !== true) {
+    errors.push('Confirm that Paystack may settle this store’s payments to the selected account.');
+  }
+  if (contactEmail !== undefined && contactEmail !== null) {
+    if (typeof contactEmail !== 'string' || contactEmail.length > 254 || (contactEmail.trim() && !isValidEmail(contactEmail.trim()))) {
+      errors.push('Enter a valid contact email address.');
+    }
+  }
+  if (address !== undefined && address !== null) {
+    if (typeof address !== 'string' || address.length > MAX_LENGTHS.storeAddress) {
+      errors.push(`Address must be at most ${MAX_LENGTHS.storeAddress} characters.`);
+    }
+  }
+
+  if (errors.length > 0) {
+    const body: ApiError = { ok: false, code: 'VALIDATION_ERROR', message: errors.join(' ') };
+    return res.status(400).json(body);
+  }
+
+  try {
+    const verification = await submitSettlementVerification(storeId, merchantEmail, {
+      bankCode: bankCode as string,
+      accountNumber: accountNumber as string,
+      accountName: (accountName as string).trim(),
+      payoutConsent: true,
+      contactEmail: typeof contactEmail === 'string' ? contactEmail : contactEmail === null ? null : undefined,
+      address: typeof address === 'string' ? address : address === null ? null : undefined,
+    });
+    const body: ApiSuccess<SettlementVerification> = { ok: true, data: verification };
+    res.status(200).json(body);
+  } catch (err) {
+    const status = typeof err === 'object' && err !== null && 'status' in err && typeof (err as { status: unknown }).status === 'number'
+      ? (err as { status: number }).status
+      : 500;
+    const code = typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : 'INTERNAL_ERROR';
+    const message = err instanceof Error ? err.message : 'Failed to submit settlement verification.';
+    if (status >= 500) {
+      console.error('[settlement] verification submit error:', message);
+    }
+    const body: ApiError = {
+      ok: false,
+      code: code as ApiError['code'],
+      message: status >= 500 && code === 'INTERNAL_ERROR'
+        ? 'Failed to submit settlement verification.'
+        : message,
+    };
+    res.status(status).json(body);
   }
 });
 

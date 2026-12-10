@@ -7,15 +7,8 @@ import { getClient, query } from '../db/pool.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { optionalLoadUser } from '../auth/middleware.js';
 import { config } from '../config.js';
-import {
-  createPaystackSubaccount,
-  deactivatePaystackSubaccount,
-  isPaystackConfigured,
-  listPaystackBanks,
-  resolvePaystackBankAccount,
-} from '../services/paystackService.js';
 import type { ApiSuccess, ApiError, AuthUser, AuthSession, AuthMeResponse } from '@quedger/shared';
-import { isValidEmail, isNonEmptyString } from '@quedger/shared';
+import { isValidEmail } from '@quedger/shared';
 
 export const authRouter = Router();
 
@@ -71,15 +64,7 @@ const registerInputSchema = Joi.object({
     'string.max': storeNameMessage,
     'string.storeName': storeNameMessage,
   }),
-  bankCode: Joi.string(),
-  accountNumber: Joi.string(),
-  accountName: Joi.string().max(120),
-  payoutConsent: Joi.boolean(),
 }).unknown(false);
-
-function normalizeAccountName(value: string): string {
-  return value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-NG');
-}
 
 /**
  * Generate a URL-safe slug from a store name.
@@ -114,23 +99,27 @@ function regenerateSession(req: Request, userId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// POST /api/auth/register
+// GET /api/auth/payout-setup
+// Deprecated for registration. Settlement verification happens after login.
+// Kept so older clients receive a non-blocking response instead of 404.
 // ---------------------------------------------------------------------------
 
 authRouter.get('/payout-setup', authSlowDown, authLimiter, async (_req: Request, res: Response) => {
-  if (!config.paystackSubaccountsRequired) {
-    return res.status(200).json({ ok: true, data: { required: false, available: true, banks: [] } });
-  }
-  if (!isPaystackConfigured()) {
-    return res.status(200).json({ ok: true, data: { required: true, available: false, banks: [] } });
-  }
-  try {
-    const banks = await listPaystackBanks();
-    return res.status(200).json({ ok: true, data: { required: true, available: true, banks } });
-  } catch {
-    return res.status(200).json({ ok: true, data: { required: true, available: false, banks: [] } });
-  }
+  return res.status(200).json({
+    ok: true,
+    data: {
+      required: false,
+      available: true,
+      banks: [],
+      deferred: true,
+      message: 'Settlement account setup moved to Settings after login.',
+    },
+  });
 });
+
+// ---------------------------------------------------------------------------
+// POST /api/auth/register
+// ---------------------------------------------------------------------------
 
 authRouter.post(
   '/register',
@@ -150,36 +139,7 @@ authRouter.post(
         };
         return res.status(400).json(body);
       }
-      const { email, password, storeName, bankCode, accountNumber, accountName, payoutConsent } = value;
-
-      // --- Validate input ---
-      const errors: string[] = [];
-
-      if (config.paystackSubaccountsRequired) {
-        // Paystack bank codes are mostly numeric but include alphanumeric values
-        // such as "035A", "MFB50094", and "FC40163". Reject only empty/odd shapes.
-        if (typeof bankCode !== 'string' || !/^[A-Za-z0-9]{2,12}$/.test(bankCode)) {
-          errors.push('Select a valid bank.');
-        }
-        if (typeof accountNumber !== 'string' || !/^\d{10}$/.test(accountNumber)) {
-          errors.push('Enter a valid 10-digit bank account number.');
-        }
-        if (!isNonEmptyString(accountName, 120)) {
-          errors.push('Enter the account holder name shown by your bank.');
-        }
-        if (payoutConsent !== true) {
-          errors.push('Confirm that Paystack may settle this store’s payments to the selected account.');
-        }
-      }
-
-      if (errors.length > 0) {
-        const body: ApiError = {
-          ok: false,
-          code: 'VALIDATION_ERROR',
-          message: errors.join(' '),
-        };
-        return res.status(400).json(body);
-      }
+      const { email, password, storeName } = value;
 
       const normalizedEmail = (email as string).trim().toLowerCase();
       const storeNameTrimmed = (storeName as string).trim();
@@ -197,44 +157,9 @@ authRouter.post(
         return res.status(409).json(body);
       }
 
-      // Verify the merchant-provided destination with Paystack before creating
-      // the subaccount. Account numbers are sent only to Paystack and are never
-      // written to Quedger's database or logs.
+      // Settlement bank details are collected after login. New stores start with
+      // no Paystack subaccount and settlement_status = incomplete (DB default).
       const storeId = crypto.randomUUID();
-      let subaccountCode: string | null = null;
-      if (config.paystackSubaccountsRequired) {
-        if (!isPaystackConfigured()) {
-          return res.status(503).json({
-            ok: false,
-            code: 'PAYOUT_SETUP_UNAVAILABLE',
-            message: 'Payout account setup is temporarily unavailable. Please try again later.',
-          } satisfies ApiError);
-        }
-        try {
-          const resolved = await resolvePaystackBankAccount(accountNumber as string, bankCode as string);
-          if (normalizeAccountName(resolved.accountName) !== normalizeAccountName(accountName as string)) {
-            return res.status(400).json({
-              ok: false,
-              code: 'PAYOUT_ACCOUNT_NAME_MISMATCH',
-              message: 'The account name does not match the bank’s verified name. Check the details and try again.',
-            } satisfies ApiError);
-          }
-          subaccountCode = await createPaystackSubaccount({
-            storeId,
-            businessName: storeNameTrimmed,
-            contactEmail: normalizedEmail,
-            accountHolderName: resolved.accountName,
-            bankCode: bankCode as string,
-            accountNumber: accountNumber as string,
-          });
-        } catch {
-          return res.status(503).json({
-            ok: false,
-            code: 'PAYOUT_SETUP_UNAVAILABLE',
-            message: 'We could not verify or connect this payout account. Check the details or try again later.',
-          } satisfies ApiError);
-        }
-      }
 
       // --- Hash password ---
       const passwordHash = await hashPassword(password as string);
@@ -259,10 +184,11 @@ authRouter.post(
           }
         }
 
+        // settlement_status defaults to 'incomplete' after migration 0011.
         const storeResult = await client.query<{ id: string; name: string; slug: string }>(
           `INSERT INTO stores (id, name, slug, paystack_subaccount_code)
-           VALUES ($1, $2, $3, $4) RETURNING id, name, slug`,
-          [storeId, storeNameTrimmed, finalSlug, subaccountCode],
+           VALUES ($1, $2, $3, NULL) RETURNING id, name, slug`,
+          [storeId, storeNameTrimmed, finalSlug],
         );
 
         store = storeResult.rows[0]!;
@@ -285,7 +211,6 @@ authRouter.post(
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
-        if (subaccountCode) await deactivatePaystackSubaccount(subaccountCode);
         throw err;
       } finally {
         client.release();

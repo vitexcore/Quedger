@@ -1,6 +1,6 @@
-import type { ProductStatus, OrderStatus, PaymentStatus } from '@quedger/shared';
+import type { ProductStatus, OrderStatus, PaymentStatus, SettlementStatus } from '@quedger/shared';
 
-type AnyStatus = ProductStatus | OrderStatus | PaymentStatus | 'low_stock' | 'ok_stock' | 'out_of_stock' | 'inactive' | 'critical' | 'warning' | 'info';
+type AnyStatus = ProductStatus | OrderStatus | PaymentStatus | SettlementStatus | 'low_stock' | 'ok_stock' | 'out_of_stock' | 'inactive' | 'critical' | 'warning' | 'info';
 
 const BADGE_CLASSES: Record<string, string> = {
   pending:          'badge-pending',
@@ -21,6 +21,8 @@ const BADGE_CLASSES: Record<string, string> = {
   critical:         'badge-critical',
   warning:          'badge-warning',
   info:             'badge-info',
+  incomplete:       'badge-info',
+  verified:         'badge-confirmed',
 };
 
 const LABELS: Record<string, string> = {
@@ -42,6 +44,8 @@ const LABELS: Record<string, string> = {
   critical:         'Critical',
   warning:          'Warning',
   info:             'Info',
+  incomplete:       'Incomplete',
+  verified:         'Verified',
 };
 
 interface StatusBadgeProps {

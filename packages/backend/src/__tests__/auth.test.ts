@@ -201,6 +201,41 @@ describe('POST /api/auth/register', () => {
     expect(res.body.ok).toBe(false);
     expect(res.body.code).toBe('VALIDATION_ERROR');
   });
+
+  it('registers without settlement bank details and rejects bank fields in the body', async () => {
+    const email = uniqueEmail();
+    const { csrfToken, cookies } = await getCsrfToken('');
+    const ok = await request(app)
+      .post('/api/auth/register')
+      .set('Cookie', cookies)
+      .set('x-csrf-token', csrfToken)
+      .send({ email, password: 'TestPass123!', storeName: 'No Bank Store' });
+    expect(ok.status).toBe(201);
+    expect(ok.body.data.user.storeId).toBeTruthy();
+
+    const store = await query<{ paystack_subaccount_code: string | null }>(
+      'SELECT paystack_subaccount_code FROM stores WHERE id = $1',
+      [ok.body.data.user.storeId],
+    );
+    expect(store.rows[0]?.paystack_subaccount_code).toBeNull();
+
+    const { csrfToken: token2, cookies: cookies2 } = await getCsrfToken('');
+    const rejected = await request(app)
+      .post('/api/auth/register')
+      .set('Cookie', cookies2)
+      .set('x-csrf-token', token2)
+      .send({
+        email: uniqueEmail(),
+        password: 'TestPass123!',
+        storeName: 'With Bank Fields',
+        bankCode: '001',
+        accountNumber: '0123456789',
+        accountName: 'Ada Merchant',
+        payoutConsent: true,
+      });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.code).toBe('VALIDATION_ERROR');
+  });
 });
 
 // ---------------------------------------------------------------------------

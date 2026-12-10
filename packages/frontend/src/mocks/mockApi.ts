@@ -54,6 +54,7 @@ import {
   MOCK_STOREFRONT_INFO,
   MOCK_STOREFRONT_PRODUCTS,
   MOCK_BANKS,
+  MOCK_SETTLEMENT,
 } from './mockData.js';
 import type {
   AuthSession,
@@ -73,6 +74,8 @@ import type {
   InventoryAlerts,
   RestockRecommendations,
   HealthCheckData,
+  SettlementBanksResponse,
+  SettlementVerification,
 } from '@quedger/shared';
 
 // ---------------------------------------------------------------------------
@@ -82,6 +85,9 @@ let mockLoggedIn = false;
 
 // Mutable copy of products so create/update/archive/delete work in-session.
 const products: Product[] = MOCK_PRODUCTS.map((p) => ({ ...p }));
+
+// Mutable settlement verification state so submitVerification updates the mock.
+let mockSettlement: SettlementVerification = { ...MOCK_SETTLEMENT };
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -131,11 +137,6 @@ export const api = {
       return 'mock-csrf-token';
     },
 
-    payoutSetup: async (): Promise<ApiResponse<{ required: boolean; available: boolean; banks: Array<{ name: string; code: string }> }>> => {
-      await delay(150);
-      return ok({ required: false, available: true, banks: MOCK_BANKS });
-    },
-
     register: async (
       _email: string,
       _password: string,
@@ -177,6 +178,39 @@ export const api = {
       await delay(300);
       // Reflect changes back without persisting across reloads
       return ok({ ...MOCK_STORE, ...data, updatedAt: new Date().toISOString() });
+    },
+  },
+
+  settlement: {
+    banks: async (): Promise<ApiResponse<SettlementBanksResponse>> => {
+      await delay(150);
+      return ok({ requiredForCheckout: false, available: true, banks: MOCK_BANKS });
+    },
+
+    getVerification: async (): Promise<ApiResponse<SettlementVerification>> => {
+      await delay(150);
+      return ok({ ...mockSettlement });
+    },
+
+    submitVerification: async (data: {
+      bankCode: string;
+      accountNumber: string;
+      accountName: string;
+      payoutConsent: true;
+      contactEmail?: string | null;
+      address?: string | null;
+    }): Promise<ApiResponse<SettlementVerification>> => {
+      await delay(400);
+      mockSettlement = {
+        ...mockSettlement,
+        status: 'pending',
+        hasSubaccount: true,
+        contactEmail: data.contactEmail ?? mockSettlement.contactEmail,
+        address: data.address ?? mockSettlement.address,
+        message: 'Settlement details submitted. Paystack may still be reviewing the account before checkout can settle.',
+        updatedAt: new Date().toISOString(),
+      };
+      return ok({ ...mockSettlement });
     },
   },
 

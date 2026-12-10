@@ -534,7 +534,7 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 |---|---|---|
 | GET | `/health` | Health check |
 | GET | `/api/auth/csrf-token` | Get CSRF token |
-| POST | `/api/auth/register` | Register merchant + store |
+| POST | `/api/auth/register` | Register merchant + store (email, password, store name only) |
 | POST | `/api/auth/login` | Login |
 | GET | `/api/storefront/:storeSlug` | Get store info (public) |
 | GET | `/api/storefront/:storeSlug/products` | Browse active products (paginated) |
@@ -554,6 +554,8 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 | GET | `/api/analytics/sales` | ✅ | Deterministic sales analytics (revenue, orders, products) |
 | POST | `/api/assistant/query` | ✅ | AI business assistant (read-only, analytics-grounded) |
 | GET/PATCH | `/api/store` | ✅ | Store profile |
+| GET | `/api/settlement/banks` | ✅ | Nigerian bank list for settlement verification |
+| GET/POST | `/api/settlement/verification` | ✅ | Read or submit post-login settlement verification |
 | GET/POST | `/api/products` | ✅ | Product catalogue |
 | GET/PATCH/DELETE | `/api/products/:id` | ✅ | Read, update, or permanently delete a product |
 | GET/POST | `/api/inventory` | ✅ | Inventory summary + adjustments |
@@ -621,9 +623,12 @@ Cart is managed client-side via `CartContext` backed by `sessionStorage`. Cart s
 
 ### Merchant settlement model
 
-- When `PAYSTACK_SUBACCOUNTS_REQUIRED=true`, registration asks for the merchant's bank, account number and bank-verified account name, obtains explicit settlement consent, and creates a Paystack subaccount for the store. Quedger retains the Paystack subaccount code, not the full account number.
+- Account creation collects only email, password, and store name. Settlement bank details are **not** requested during signup and no Paystack subaccount is created at registration.
+- After login, merchants complete settlement verification from **Store Settings → Merchant verification**. The form collects business contact details, bank, account number, and verified account name, obtains explicit settlement consent, resolves the account with Paystack, and creates or updates a Paystack subaccount for the store.
+- Quedger stores a coarse `settlement_status` (`incomplete` | `pending` | `verified` | `failed`) and the Paystack subaccount code — never the full account number. Incomplete verification does not block login or ordinary dashboard features.
+- When `PAYSTACK_SUBACCOUNTS_REQUIRED=true` (default in production), checkout is blocked until Paystack reports the store's subaccount as active and verified. Ordinary account access remains available so merchants can finish verification later.
 - Checkout currently supports NGN settlement only. It includes the store's subaccount in Paystack transaction initialization, sets the platform share to 0%, and sets the subaccount as fee bearer. Changing the platform fee or who bears provider fees requires an explicit business decision and merchant disclosure.
-- Checkout is blocked until Paystack reports a subaccount as active and verified. Paystack may hold a new subaccount's first settlement for manual review; settlement follows Paystack's schedule and is not an instant payout when a charge succeeds.
+- Paystack may hold a new subaccount's first settlement for manual review; settlement follows Paystack's schedule and is not an instant payout when a charge succeeds.
 - Webhook processing checks that the verified event's subaccount matches the code snapshotted on the transaction before marking the order paid. Duplicate event processing continues through the idempotent transaction workflow.
 - This repository accepts test keys only. The subaccount and split-routing code has not been exercised against Paystack from this environment, so this does not establish that onboarding or settlement is operational. No live payment or payout is enabled.
 
@@ -632,13 +637,13 @@ Cart is managed client-side via `CartContext` backed by `sessionStorage`. Cart s
 1. Register at [dashboard.paystack.com](https://dashboard.paystack.com)
 2. Get a `sk_test_...` key from the API Keys section
 3. Set `PAYSTACK_SECRET_KEY=sk_test_...` in `.env`
-4. Set `PAYSTACK_SUBACCOUNTS_REQUIRED=true` to exercise bank onboarding. A merchant enters an account number during registration; the backend resolves its account name and creates the linked Paystack subaccount. Do not test with a real merchant bank account.
+4. Set `PAYSTACK_SUBACCOUNTS_REQUIRED=true` to require a verified settlement account before checkout. Register a merchant without bank details, sign in, open Store Settings → Merchant verification, and submit a Paystack test bank account. Do not test with a real merchant bank account.
 5. For webhook testing: use Paystack's test dashboard or a secure tunnel to expose the local webhook endpoint.
 6. Set webhook URL in Paystack dashboard to `https://your-domain/api/webhooks/paystack` and configure the signing secret.
 7. Check that the subaccount is active and verified in Paystack before checkout; otherwise Quedger intentionally blocks payment initialization.
 8. Test cards: `4084084084084081` (success), `4000000000000002` (declined)
 
-Paystack's subaccount creation API does not provide an idempotency key. If a create request times out ambiguously, a provider-side subaccount may exist without a Quedger store record. The request includes the Quedger store ID in provider metadata to support manual reconciliation; reconcile before retrying registration.
+Paystack's subaccount creation API does not provide an idempotency key. If a create request times out ambiguously, a provider-side subaccount may exist without a Quedger store record. The request includes the Quedger store ID in provider metadata to support manual reconciliation; reconcile before retrying verification.
 
 ### Without Paystack credentials
 
@@ -660,6 +665,7 @@ Orders are created and payment tokens are issued. Orders remain in `awaiting_pay
 | `0008_inventory_alerts` | Composite index supporting inventory alert queries (no new table) |
 | `0009_store_scoped_order_idempotency` | Scopes order idempotency keys to stores to prevent cross-store payment-token disclosure |
 | `0010_merchant_paystack_subaccounts` | Stores each merchant's Paystack subaccount code and snapshots the payment destination on transactions; full bank account numbers are not retained |
+| `0011_settlement_verification` | Adds `stores.settlement_status` and `settlement_status_updated_at` for post-login settlement verification; backfills existing subaccounts to `pending` |
 
 ```bash
 pnpm db:migrate            # Apply pending migrations
@@ -967,7 +973,7 @@ Product creation now sends a UUID idempotency key. A store-scoped unique index r
 - Integration is in **test mode** only. Use `sk_test_...` keys.
 - Buyers explicitly prepare Paystack test checkout from the public payment-status page; order creation alone does not call the provider.
 - Payment status is the exclusive authority of the backend, confirmed by Paystack webhook.
-- Per-store Paystack subaccount onboarding and NGN split routing are implemented behind `PAYSTACK_SUBACCOUNTS_REQUIRED`. Checkout fails closed when the code is missing, non-NGN, inactive, or unverified. Test-key-only code has not been verified against Paystack; real-money settlement remains disabled.
+- Per-store Paystack subaccount onboarding is completed after login via Store Settings settlement verification. NGN split routing is implemented behind `PAYSTACK_SUBACCOUNTS_REQUIRED`. Checkout fails closed when the code is missing, non-NGN, inactive, or unverified. Incomplete verification does not block login. Test-key-only code has not been verified against Paystack; real-money settlement remains disabled.
 - Webhook endpoint: `POST /api/webhooks/paystack` — configure in Paystack dashboard.
 - The current timestamped `Paystack-Signature` header is verified with the configured `PAYSTACK_WEBHOOK_SECRET` (`whsec_...`) and a five-minute clock window. The legacy `x-paystack-signature` header remains supported while Paystack sends it with the secret key. Payment initialization still accepts test keys only.
 - `PAYSTACK_CALLBACK_URL` must target the backend `/api/checkout/paystack/callback` route. That endpoint maps the Paystack reference back to the opaque payment token and redirects to the frontend status page; the redirect does NOT confirm payment. For an external Paystack test checkout, configure a publicly reachable backend URL (for example, a secure tunnel during local development).

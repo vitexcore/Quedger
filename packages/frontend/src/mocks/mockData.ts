@@ -22,6 +22,7 @@ import type {
   AssistantResponse,
   StorefrontInfo,
   StorefrontProduct,
+  SettlementVerification,
 } from '@quedger/shared';
 
 // Inline copies of the row types from api.ts to avoid a circular import when
@@ -529,7 +530,7 @@ export const MOCK_STOREFRONT_PRODUCTS: StorefrontProduct[] = MOCK_PRODUCTS
   }));
 
 // ---------------------------------------------------------------------------
-// Banks list (for register payout-setup)
+// Banks list (for post-login settlement verification)
 // ---------------------------------------------------------------------------
 export const MOCK_BANKS = [
   { name: 'Access Bank', code: '044' },
@@ -541,3 +542,18 @@ export const MOCK_BANKS = [
   { name: 'Fidelity Bank', code: '070' },
   { name: 'Union Bank', code: '032' },
 ];
+
+// ---------------------------------------------------------------------------
+// Settlement verification (post-login; starts incomplete for new merchants)
+// ---------------------------------------------------------------------------
+export const MOCK_SETTLEMENT: SettlementVerification = {
+  status: 'incomplete',
+  requiredForCheckout: false,
+  setupAvailable: true,
+  hasSubaccount: false,
+  storeName: 'Natsume\'s Bookshelf',
+  contactEmail: null,
+  address: null,
+  message: 'Add a settlement account under Store Settings → Merchant verification. You can complete this later.',
+  updatedAt: null,
+};

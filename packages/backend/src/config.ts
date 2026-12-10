@@ -80,8 +80,9 @@ export const config = {
   // Paystack — test mode only. Use sk_test_... key.
   // Keep secret key server-side; never expose to frontend or logs.
   paystackSecretKey: process.env['PAYSTACK_SECRET_KEY'] ?? null,
-  // In production, merchants must have a Paystack subaccount before checkout.
-  // Development and tests can leave onboarding disabled unless explicitly enabled.
+  // When true, checkout/payment settlement requires a verified Paystack subaccount.
+  // Registration itself never requires bank details; merchants complete settlement
+  // verification after login. Defaults to true in production.
   paystackSubaccountsRequired: process.env['NODE_ENV'] === 'production'
     ? true
     : optionalBool('PAYSTACK_SUBACCOUNTS_REQUIRED', false),

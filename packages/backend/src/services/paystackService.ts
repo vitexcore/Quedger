@@ -201,6 +201,40 @@ export async function deactivatePaystackSubaccount(code: string): Promise<void> 
   if (!result.ok) console.error('[paystack] could not deactivate a mismatched subaccount');
 }
 
+/**
+ * Update an existing Paystack subaccount's settlement destination.
+ * Account numbers are sent only to Paystack and must never be persisted by Quedger.
+ */
+export async function updatePaystackSubaccount(
+  subaccountCode: string,
+  input: PaystackPayoutAccountInput,
+): Promise<string> {
+  const result = await paystackRequest<{
+    subaccount_code?: string;
+    account_name?: string;
+    active?: boolean;
+  }>('PUT', `/subaccount/${encodeURIComponent(subaccountCode)}`, {
+    business_name: input.businessName,
+    settlement_bank: input.bankCode,
+    account_number: input.accountNumber,
+    percentage_charge: 0,
+    primary_contact_email: input.contactEmail,
+    primary_contact_name: input.accountHolderName,
+  });
+  if (!result.ok) throw new Error(result.error);
+  const code = result.data.subaccount_code ?? subaccountCode;
+  if (!/^ACCT_[A-Za-z0-9]+$/.test(code)) {
+    throw new Error('Payment provider did not return a valid payout account.');
+  }
+  if (
+    result.data.account_name &&
+    normalizeAccountName(result.data.account_name) !== normalizeAccountName(input.accountHolderName)
+  ) {
+    throw new Error('The verified bank account name changed. Confirm your account details and try again.');
+  }
+  return code;
+}
+
 export async function isPaystackSubaccountReady(code: string): Promise<boolean> {
   const result = await paystackRequest<{ active: boolean | number; is_verified: boolean }>(
     'GET',

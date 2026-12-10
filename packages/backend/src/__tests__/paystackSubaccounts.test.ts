@@ -4,8 +4,14 @@ process.env['PAYSTACK_SECRET_KEY'] = 'sk_test_quedger_unit_test_key';
 process.env['DATABASE_URL'] ??= 'postgresql://quedger:test@localhost:5432/quedger_test';
 process.env['SESSION_SECRET'] ??= 'unit-test-session-secret-that-is-at-least-32-chars';
 
-const { createPaystackSubaccount, initializePaystackPayment, isPaystackSubaccountReady, listPaystackBanks, resolvePaystackBankAccount } =
-  await import('../services/paystackService.js');
+const {
+  createPaystackSubaccount,
+  initializePaystackPayment,
+  isPaystackSubaccountReady,
+  listPaystackBanks,
+  resolvePaystackBankAccount,
+  updatePaystackSubaccount,
+} = await import('../services/paystackService.js');
 
 function providerResponse(data: unknown, status = 200, ok = true): Response {
   return new Response(JSON.stringify({ status: ok, message: 'ok', data }), {
@@ -86,5 +92,32 @@ describe('Paystack merchant subaccounts', () => {
     await expect(isPaystackSubaccountReady('ACCT_store123')).resolves.toBe(false);
     fetchMock.mockResolvedValue(providerResponse({ active: false, is_verified: true }));
     await expect(isPaystackSubaccountReady('ACCT_store123')).resolves.toBe(false);
+  });
+
+  it('updates an existing subaccount settlement destination without persisting the account number locally', async () => {
+    fetchMock.mockResolvedValue(providerResponse({
+      subaccount_code: 'ACCT_store123',
+      account_name: 'Ada Merchant',
+      active: true,
+    }));
+
+    await expect(updatePaystackSubaccount('ACCT_store123', {
+      storeId: 'store-id',
+      businessName: 'Ada Shop',
+      contactEmail: 'ada@example.com',
+      accountHolderName: 'Ada Merchant',
+      bankCode: '058',
+      accountNumber: '0987654321',
+    })).resolves.toBe('ACCT_store123');
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toContain('/subaccount/ACCT_store123');
+    expect(init?.method).toBe('PUT');
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      settlement_bank: '058',
+      account_number: '0987654321',
+      percentage_charge: 0,
+    });
   });
 });

@@ -1,14 +1,11 @@
 import { useState, useEffect } from 'react';
 import { api } from '../lib/api.js';
 import { LoadingSpinner } from '../components/ui/EmptyState.js';
-import type { Store } from '@quedger/shared';
+import { StatusBadge } from '../components/ui/StatusBadge.js';
+import type { SettlementBanksResponse, SettlementVerification, Store } from '@quedger/shared';
 
 // ---------------------------------------------------------------------------
-// StoreSettingsPage — Stage 5 redesign
-// Uses the shared design token classes (page-header, card, input, label,
-// btn-primary) consistent with every other redesigned merchant page.
-// All form fields, validation rules, API calls, and existing behaviour are
-// preserved exactly.  No backend contract has been changed.
+// StoreSettingsPage — store profile + post-login settlement verification
 // ---------------------------------------------------------------------------
 
 export function StoreSettingsPage() {
@@ -26,12 +23,28 @@ export function StoreSettingsPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved]         = useState(false);
 
+  const [verification, setVerification] = useState<SettlementVerification | null>(null);
+  const [banks, setBanks] = useState<SettlementBanksResponse | null>(null);
+  const [bankCode, setBankCode] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [payoutConsent, setPayoutConsent] = useState(false);
+  const [verifyContactEmail, setVerifyContactEmail] = useState('');
+  const [verifyAddress, setVerifyAddress] = useState('');
+  const [verifySubmitting, setVerifySubmitting] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyFieldErrors, setVerifyFieldErrors] = useState<Record<string, string>>({});
+
   useEffect(() => {
     let mounted = true;
-    api.store.get().then((res) => {
+    Promise.all([
+      api.store.get(),
+      api.settlement.getVerification(),
+      api.settlement.banks(),
+    ]).then(([storeRes, verificationRes, banksRes]) => {
       if (!mounted) return;
-      if (res.ok) {
-        const s = res.data;
+      if (storeRes.ok) {
+        const s = storeRes.data;
         setStore(s);
         setName(s.name);
         setDescription(s.description ?? '');
@@ -39,12 +52,24 @@ export function StoreSettingsPage() {
         setAddress(s.address ?? '');
         setDefaultCurrency(s.defaultCurrency);
       } else {
-        setLoadError(res.message);
+        setLoadError(storeRes.message);
       }
+      if (verificationRes.ok) {
+        setVerification(verificationRes.data);
+        setVerifyContactEmail(verificationRes.data.contactEmail ?? '');
+        setVerifyAddress(verificationRes.data.address ?? '');
+      }
+      if (banksRes.ok) setBanks(banksRes.data);
       setLoading(false);
     });
     return () => { mounted = false; };
   }, []);
+
+  useEffect(() => {
+    if (window.location.hash !== '#merchant-verification') return;
+    const el = document.getElementById('merchant-verification');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [loading]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -87,6 +112,54 @@ export function StoreSettingsPage() {
     }
   }
 
+  function validateVerification(): boolean {
+    const errors: Record<string, string> = {};
+    if (!banks?.available) errors.payout = 'Settlement setup is temporarily unavailable.';
+    if (!bankCode) errors.bankCode = 'Select your bank.';
+    if (!/^\d{10}$/.test(accountNumber)) errors.accountNumber = 'Enter a valid 10-digit account number.';
+    if (!accountName.trim()) errors.accountName = 'Enter the account holder name shown by your bank.';
+    else if (accountName.trim().length > 120) errors.accountName = 'Account holder name must be 120 characters or fewer.';
+    if (verifyContactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifyContactEmail.trim())) {
+      errors.contactEmail = 'Enter a valid contact email address.';
+    }
+    if (verifyAddress.length > 500) errors.address = 'Address must be at most 500 characters.';
+    if (!payoutConsent) errors.payoutConsent = 'Confirm the settlement destination and fee arrangement.';
+    setVerifyFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  }
+
+  async function handleVerificationSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setVerifyError(null);
+    if (!validateVerification()) return;
+
+    setVerifySubmitting(true);
+    const res = await api.settlement.submitVerification({
+      bankCode,
+      accountNumber,
+      accountName: accountName.trim(),
+      payoutConsent: true,
+      contactEmail: verifyContactEmail.trim() || null,
+      address: verifyAddress.trim() || null,
+    });
+    setVerifySubmitting(false);
+
+    if (res.ok) {
+      setVerification(res.data);
+      setVerifyContactEmail(res.data.contactEmail ?? '');
+      setVerifyAddress(res.data.address ?? '');
+      setAccountNumber('');
+      setAccountName('');
+      setBankCode('');
+      setPayoutConsent(false);
+      setVerifyFieldErrors({});
+      if (res.data.contactEmail !== undefined) setContactEmail(res.data.contactEmail ?? '');
+      if (res.data.address !== undefined) setAddress(res.data.address ?? '');
+    } else {
+      setVerifyError(res.message);
+    }
+  }
+
   // ── Storefront URL preview ────────────────────────────────────────────────
   const storefrontUrl = store?.slug
     ? `${window.location.origin}/store/${encodeURIComponent(store.slug)}`
@@ -100,7 +173,7 @@ export function StoreSettingsPage() {
         <div>
           <h1 className="page-title">Store Settings</h1>
           <p className="page-subtitle">
-            Manage your store profile, contact details, and preferences.
+            Manage your store profile, preferences, and merchant verification.
           </p>
         </div>
       </div>
@@ -321,6 +394,185 @@ export function StoreSettingsPage() {
           </div>
 
         </form>
+      )}
+
+      {!loading && verification && (
+        <section
+          id="merchant-verification"
+          className="card space-y-5 scroll-mt-6"
+          aria-labelledby="section-verification"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 id="section-verification" className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Merchant verification
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Add business contact details and a settlement bank account after login. Incomplete verification does not block ordinary account access.
+              </p>
+            </div>
+            <StatusBadge
+              status={verification.status}
+              label={
+                verification.status === 'incomplete' ? 'Incomplete'
+                  : verification.status === 'pending' ? 'Pending review'
+                    : verification.status === 'verified' ? 'Verified'
+                      : verification.status === 'failed' ? 'Failed'
+                        : undefined
+              }
+            />
+          </div>
+
+          <p className="text-sm leading-5 text-slate-600 dark:text-slate-300">{verification.message}</p>
+
+          {verification.status === 'verified' ? (
+            <div className="alert-success" role="status">
+              Settlement account is verified. Quedger stores only the Paystack subaccount reference, not your full account number.
+            </div>
+          ) : (
+            <form onSubmit={handleVerificationSubmit} noValidate className="space-y-4">
+              {verifyError && (
+                <div className="alert-error" role="alert">{verifyError}</div>
+              )}
+              {verifyFieldErrors.payout && (
+                <div className="alert-warning" role="alert">{verifyFieldErrors.payout}</div>
+              )}
+              {!banks?.available && (
+                <div className="alert-warning" role="status">
+                  Settlement setup is temporarily unavailable. You can continue using your account and try again later.
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="label" htmlFor="v-contact">Business contact email</label>
+                  <input
+                    id="v-contact"
+                    className="input"
+                    type="email"
+                    value={verifyContactEmail}
+                    onChange={(e) => setVerifyContactEmail(e.target.value)}
+                    maxLength={254}
+                    autoComplete="email"
+                    disabled={verifySubmitting || !banks?.available}
+                    aria-invalid={!!verifyFieldErrors.contactEmail}
+                  />
+                  {verifyFieldErrors.contactEmail && (
+                    <p className="mt-1 text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.contactEmail}</p>
+                  )}
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="label" htmlFor="v-address">Business address</label>
+                  <textarea
+                    id="v-address"
+                    className="input resize-y"
+                    rows={3}
+                    value={verifyAddress}
+                    onChange={(e) => setVerifyAddress(e.target.value)}
+                    maxLength={500}
+                    disabled={verifySubmitting || !banks?.available}
+                    aria-invalid={!!verifyFieldErrors.address}
+                  />
+                  {verifyFieldErrors.address && (
+                    <p className="mt-1 text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.address}</p>
+                  )}
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="label" htmlFor="v-bank">Bank</label>
+                  <select
+                    id="v-bank"
+                    className="input"
+                    value={bankCode}
+                    onChange={(e) => setBankCode(e.target.value)}
+                    required
+                    disabled={verifySubmitting || !banks?.available}
+                    aria-invalid={!!verifyFieldErrors.bankCode}
+                  >
+                    <option value="">Select a bank</option>
+                    {(banks?.banks ?? []).map((bank) => (
+                      <option key={bank.code} value={bank.code}>{bank.name}</option>
+                    ))}
+                  </select>
+                  {verifyFieldErrors.bankCode && (
+                    <p className="mt-1 text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.bankCode}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="label" htmlFor="v-account-number">10-digit account number</label>
+                  <input
+                    id="v-account-number"
+                    className="input"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    maxLength={10}
+                    required
+                    disabled={verifySubmitting || !banks?.available}
+                    aria-invalid={!!verifyFieldErrors.accountNumber}
+                  />
+                  {verifyFieldErrors.accountNumber && (
+                    <p className="mt-1 text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.accountNumber}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="label" htmlFor="v-account-name">Account holder name</label>
+                  <input
+                    id="v-account-name"
+                    className="input"
+                    autoComplete="name"
+                    value={accountName}
+                    onChange={(e) => setAccountName(e.target.value)}
+                    maxLength={120}
+                    required
+                    disabled={verifySubmitting || !banks?.available}
+                    aria-describedby="v-account-name-help"
+                    aria-invalid={!!verifyFieldErrors.accountName}
+                  />
+                  <p id="v-account-name-help" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Enter the name exactly as shown by your bank. Paystack checks it before registering the settlement account.
+                  </p>
+                  {verifyFieldErrors.accountName && (
+                    <p className="mt-1 text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.accountName}</p>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2 text-xs leading-5 text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={payoutConsent}
+                  onChange={(e) => setPayoutConsent(e.target.checked)}
+                  required
+                  disabled={verifySubmitting || !banks?.available}
+                  aria-invalid={!!verifyFieldErrors.payoutConsent}
+                />
+                <span>
+                  I confirm this account is the intended settlement destination. Paystack receives these bank details and routes settled payments to it. The merchant bears Paystack processing fees. Quedger does not store the full account number.
+                </span>
+              </label>
+              {verifyFieldErrors.payoutConsent && (
+                <p className="text-xs text-red-600 dark:text-red-400">{verifyFieldErrors.payoutConsent}</p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {verification.requiredForCheckout
+                    ? 'Checkout settlement requires a verified account when enabled for this environment.'
+                    : 'You can finish this later. Ordinary dashboard features remain available.'}
+                </p>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={verifySubmitting || !banks?.available}
+                >
+                  {verifySubmitting ? 'Submitting…' : verification.hasSubaccount ? 'Update settlement account' : 'Submit for verification'}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       )}
     </div>
   );
