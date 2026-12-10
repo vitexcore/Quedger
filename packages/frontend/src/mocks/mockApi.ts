@@ -76,6 +76,8 @@ import type {
   HealthCheckData,
   SettlementBanksResponse,
   SettlementVerification,
+  MerchantQRInfo,
+  ManualCheckoutResponse,
 } from '@quedger/shared';
 
 // ---------------------------------------------------------------------------
@@ -211,6 +213,58 @@ export const api = {
         updatedAt: new Date().toISOString(),
       };
       return ok({ ...mockSettlement });
+    },
+  },
+
+  qr: {
+    getMerchant: async (_qrId: string): Promise<ApiResponse<MerchantQRInfo>> => {
+      await delay(150);
+      return ok({
+        name: 'Natsume\'s Bookshelf',
+        slug: 'natsumesbookshelf',
+        description: 'Books and stationery.',
+        contactEmail: null,
+        defaultCurrency: 'NGN',
+        qrCheckoutId: 'a'.repeat(32),
+      });
+    },
+    createManualOrder: async (_qrId: string, data: { amountKobos: number; currency: string; customerName?: string | null; customerEmail?: string | null; idempotencyKey: string }): Promise<ApiResponse<ManualCheckoutResponse>> => {
+      await delay(400);
+      return ok({
+        orderId: 'mock-order-id',
+        orderReference: 'ORD-MOCK000001',
+        paymentToken: 'a'.repeat(96),
+        amountCents: data.amountKobos,
+        currency: data.currency,
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+        orderType: 'manual' as const,
+      });
+    },
+    createCartOrder: async (_qrId: string, _data: CheckoutRequest): Promise<ApiResponse<CheckoutResponse>> => {
+      await delay(400);
+      return { ok: false, code: 'NETWORK_ERROR', message: 'No server in test' };
+    },
+    getMerchantQR: async (): Promise<ApiResponse<MerchantQRInfo>> => {
+      await delay(150);
+      return ok({
+        name: 'Natsume\'s Bookshelf',
+        slug: 'natsumesbookshelf',
+        description: 'Books and stationery.',
+        contactEmail: null,
+        defaultCurrency: 'NGN',
+        qrCheckoutId: 'a'.repeat(32),
+      });
+    },
+    regenerateQR: async (): Promise<ApiResponse<MerchantQRInfo>> => {
+      await delay(300);
+      return ok({
+        name: 'Natsume\'s Bookshelf',
+        slug: 'natsumesbookshelf',
+        description: 'Books and stationery.',
+        contactEmail: null,
+        defaultCurrency: 'NGN',
+        qrCheckoutId: 'b'.repeat(32),
+      });
     },
   },
 

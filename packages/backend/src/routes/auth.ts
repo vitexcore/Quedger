@@ -186,10 +186,12 @@ authRouter.post(
         }
 
         // settlement_status defaults to 'incomplete' after migration 0011.
+        // qr_checkout_id is generated here (migration 0013 makes it NOT NULL).
+        const qrCheckoutId = crypto.randomBytes(16).toString('hex');
         const storeResult = await client.query<{ id: string; name: string; slug: string }>(
-          `INSERT INTO stores (id, name, slug, paystack_subaccount_code)
-           VALUES ($1, $2, $3, NULL) RETURNING id, name, slug`,
-          [storeId, storeNameTrimmed, finalSlug],
+          `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
+           VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`,
+          [storeId, storeNameTrimmed, finalSlug, qrCheckoutId],
         );
 
         store = storeResult.rows[0]!;

@@ -560,13 +560,17 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 | `/store/:storeSlug` | Customer storefront — browse products | No |
 | `/store/:storeSlug/checkout` | Customer checkout — cart review + info | No |
 | `/payment/:token` | QR code + payment status polling | No |
+| `/qr/:qrId` | Permanent merchant QR checkout landing (pay amount or shop) | No |
+| `/forgot-password` | Forgot password — request reset code | No |
+| `/reset-password/verify` | Verify 6-digit reset code | No |
+| `/reset-password/new` | Set new password | No |
 | `/` | Redirects to `/dashboard` | — |
 | `/dashboard` | Merchant dashboard (real metrics) | ✅ |
 | `/products` | Product catalogue (create, edit, archive, delete) | ✅ |
 | `/orders` | Order list (read-only) | ✅ |
 | `/transactions` | Transaction history (read-only) | ✅ |
-| `/checkout` | QR checkout overview + store link | ✅ |
-| `/settings` | Store profile settings | ✅ |
+| `/checkout` | QR checkout — permanent QR code, download, copy, regenerate | ✅ |
+| `/settings` | Store profile + merchant verification | ✅ |
 
 ### Backend API
 
@@ -578,6 +582,9 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 | GET | `/api/auth/csrf-token` | Get CSRF token |
 | POST | `/api/auth/register` | Register merchant + store (email, password, store name only) |
 | POST | `/api/auth/login` | Login |
+| POST | `/api/auth/forgot-password` | Request password reset code |
+| POST | `/api/auth/verify-reset-code` | Verify 6-digit reset code |
+| POST | `/api/auth/reset-password` | Set new password with verified reset token |
 | GET | `/api/storefront/:storeSlug` | Get store info (public) |
 | GET | `/api/storefront/:storeSlug/products` | Browse active products (paginated) |
 | POST | `/api/checkout/cart` | Create buyer order from server-validated products and prices (rate limited) |
@@ -585,6 +592,9 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 | GET | `/api/checkout/status/:token` | Get payment status by opaque token |
 | GET | `/api/checkout/paystack/callback` | Paystack redirect (redirects to frontend) |
 | POST | `/api/webhooks/paystack` | Paystack webhook (HMAC verified, no CSRF) |
+| GET | `/api/qr/:qrId` | Resolve public merchant info from permanent QR ID |
+| POST | `/api/qr/:qrId/manual` | Create manual-amount order via QR (rate limited) |
+| POST | `/api/qr/:qrId/cart` | Create product-cart order via QR (rate limited) |
 
 #### Authenticated endpoints (merchant session required)
 
@@ -607,6 +617,8 @@ Double-submit cookie pattern via `csrf-csrf`. Every state-changing request to `/
 | GET | `/api/orders/:id` | ✅ | Single order (read-only) |
 | GET | `/api/transactions` | ✅ | Transaction list (paginated) |
 | GET | `/api/transactions/:id` | ✅ | Single transaction |
+| GET | `/api/merchant/qr` | ✅ | Get own permanent QR checkout info |
+| POST | `/api/merchant/qr/regenerate` | ✅ | Regenerate QR checkout ID (requires `{ confirm: true }`) |
 
 Products can be archived or permanently deleted from the merchant catalogue. Permanent deletion is store-scoped, retains order item snapshots, and is rejected when stock remains or inventory adjustment history exists so inventory records are preserved; archive the product in that case.
 

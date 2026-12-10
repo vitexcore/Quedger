@@ -29,6 +29,8 @@ import type {
   RestockRecommendations,
   SettlementBanksResponse,
   SettlementVerification,
+  MerchantQRInfo,
+  ManualCheckoutResponse,
 } from '@quedger/shared';
 
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim() ?? '';
@@ -385,5 +387,38 @@ export const api = {
     /** Get payment status by opaque token. Public — no auth required. */
     getPaymentStatus: (token: string) =>
       apiFetch<PaymentStatusResponse>(`/api/checkout/status/${encodeURIComponent(token)}`),
+  },
+
+  qr: {
+    /** Resolve public merchant info from QR checkout ID. Public. */
+    getMerchant: (qrId: string) =>
+      apiFetch<MerchantQRInfo>(`/api/qr/${encodeURIComponent(qrId)}`),
+    /** Create a manual-amount order via QR. Public; CSRF required. */
+    createManualOrder: (qrId: string, data: {
+      amountKobos: number;
+      currency: string;
+      customerName?: string | null;
+      customerEmail?: string | null;
+      idempotencyKey: string;
+    }) =>
+      apiFetch<ManualCheckoutResponse>(`/api/qr/${encodeURIComponent(qrId)}/manual`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    /** Create a product-cart order via QR. Public; CSRF required. */
+    createCartOrder: (qrId: string, data: CheckoutRequest) =>
+      apiFetch<CheckoutResponse>(`/api/qr/${encodeURIComponent(qrId)}/cart`, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    /** Get own QR info. Authenticated. */
+    getMerchantQR: () =>
+      apiFetch<MerchantQRInfo>('/api/merchant/qr'),
+    /** Regenerate QR ID. Authenticated; requires confirm: true. */
+    regenerateQR: () =>
+      apiFetch<MerchantQRInfo>('/api/merchant/qr/regenerate', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true }),
+      }),
   },
 };

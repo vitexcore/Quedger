@@ -488,6 +488,32 @@ export interface RestockRecommendations {
 }
 
 // ---------------------------------------------------------------------------
+// QR Checkout
+// ---------------------------------------------------------------------------
+
+/** Public merchant info returned when a customer scans a QR code. */
+export interface MerchantQRInfo {
+  name: string;
+  slug: string;
+  description: string | null;
+  contactEmail: string | null;
+  defaultCurrency: string;
+  /** The opaque 32-char hex identifier embedded in the QR code URL. */
+  qrCheckoutId: string;
+}
+
+/** Response from a manual-amount QR checkout order creation. */
+export interface ManualCheckoutResponse {
+  orderId: string;
+  orderReference: string;
+  paymentToken: string;
+  amountCents: number;
+  currency: string;
+  expiresAt: string;
+  orderType: 'manual' | 'cart';
+}
+
+// ---------------------------------------------------------------------------
 // Password reset
 // ---------------------------------------------------------------------------
 

@@ -7,6 +7,7 @@ import { RegisterPage } from './pages/RegisterPage.tsx';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.tsx';
 import { VerifyResetCodePage } from './pages/VerifyResetCodePage.tsx';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.tsx';
+import { MerchantQRPage } from './pages/MerchantQRPage.tsx';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import { ProductsPage } from './pages/ProductsPage.tsx';
 import { OrdersPage } from './pages/OrdersPage.tsx';
@@ -37,6 +38,13 @@ export default function App() {
 
         {/* Redirect root to dashboard */}
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
+
+        {/* -----------------------------------------------------------
+            Public customer routes — no auth, no AppLayout
+        ----------------------------------------------------------- */}
+
+        {/** Permanent merchant QR checkout landing page */}
+        <Route path="/qr/:qrId" element={<MerchantQRPage />} />
 
         {/* -----------------------------------------------------------
             Public customer routes — no auth, no AppLayout

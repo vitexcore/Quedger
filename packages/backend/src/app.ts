@@ -29,6 +29,7 @@ import { healthRouter } from './routes/health.js';
 import { apiRouter } from './routes/api.js';
 import { authRouter } from './routes/auth.js';
 import { checkoutRouter, storefrontRouter, webhookRouter } from './routes/checkout.js';
+import { qrPublicRouter, qrMerchantRouter } from './routes/qrCheckout.js';
 import { sessionMiddleware } from './auth/session.js';
 import { doubleCsrfProtection, generateCsrfToken } from './auth/csrf.js';
 import type { ApiError, ApiSuccess } from '@quedger/shared';
@@ -250,10 +251,14 @@ export function createApp(): express.Application {
   app.use('/api/auth', authRouter);
 
   // Public checkout/storefront routes MUST come before apiRouter.
-  // apiRouter has global requireAuth middleware that would block these public endpoints
-  // if they were caught by apiRouter's /api/* mount.
   app.use('/api/checkout', checkoutRouter);
   app.use('/api/storefront', storefrontRouter);
+
+  // QR checkout — public customer routes
+  app.use('/api/qr', qrPublicRouter);
+
+  // QR checkout — authenticated merchant routes (CSRF protected via /api/* doubleCsrfProtection)
+  app.use('/api/merchant/qr', qrMerchantRouter);
 
   // Protected merchant API routes — requireAuth is applied globally inside apiRouter
   app.use('/api', apiRouter);
