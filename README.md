@@ -8,20 +8,42 @@ Deployment configuration and release blockers are documented in [DEPLOYMENT.md](
 
 ---
 
-## In-page QR checkout
+## Direct QR Shopping and In-Page Checkout
 
-Customers can browse a merchant's storefront, build a cart, and pay — all without leaving the Quedger checkout experience.
+Customers scan a merchant's permanent QR code and land immediately on a full shopping interface. No intermediate landing page, no account required.
 
 ### Customer flow
 
-1. Customer visits `/store/:storeSlug` (or scans the merchant's permanent QR code at `/qr/:qrId`).
-2. Browses active products, adds items to cart, adjusts quantities.
-3. Proceeds to `/store/:storeSlug/checkout` to review the cart and optionally enter name/email.
-4. Backend creates the order: prices are read from the database, totals are calculated server-side, and an opaque payment token is generated.
-5. Customer lands on `/payment/:token` — the in-page checkout screen.
-6. The page shows the merchant name, order reference, item list, total amount, and a QR code pointing to the same `/payment/:token` URL.
-7. **Another device scans the QR** → opens the same payment page on that device.
-8. Payment is completed via Paystack (or the test simulator). Status polls every 3 s until confirmed or terminal.
+1. Customer scans the merchant's permanent QR code at `/qr/:qrId` (or visits the URL directly).
+2. Products load immediately — the catalogue is visible with no extra click or mode selection.
+3. Customer searches products, adds to cart, adjusts quantities — all without leaving the page.
+4. Desktop: a persistent cart sidebar shows totals and a "Proceed to Payment" button. Mobile: a sticky footer bar shows cart totals.
+5. Customer taps "Proceed to Payment" and optionally fills in name/email.
+6. Backend creates the order: prices are read from the database, totals are calculated server-side, and an opaque payment token is generated. **The frontend never supplies a price or total.**
+7. Payment screen appears inline — no navigation to a separate page.
+8. The payment screen shows merchant name, order reference, item list, total, and a QR code for the same payment URL (so another device can scan and also confirm).
+9. Payment is completed via the test simulator or Paystack. Status polls every 3 s until confirmed or terminal.
+10. Payment success is shown inline. Customer can "Shop again" to restart.
+
+The existing `/store/:storeSlug` storefront and `/payment/:token` page remain fully functional for direct URL access and Paystack redirect handling.
+
+### Two distinct QR codes
+
+**A. Permanent merchant QR** (`/qr/:qrId`):
+- Identifies the merchant via a 32-char hex token stored server-side.
+- Opens the direct shopping interface immediately.
+- Stable until the merchant regenerates it from the dashboard.
+- Never contains internal database IDs or sensitive information.
+
+**B. Temporary order payment QR** (shown on the payment screen):
+- Generated after the customer clicks "Proceed to Payment" and an order is created.
+- Encodes the `/payment/:token` URL — the same 96-char hex payment token.
+- Allows a second device to open the payment page and confirm a simulated test payment.
+- Expires with the payment request (default 30 minutes).
+
+### Searchable product catalogue
+
+`GET /api/storefront/:storeSlug/products` now accepts an optional `search` query parameter. The backend filters active products by name or description using a case-insensitive substring match (`ILIKE`). Input is validated and limited to 200 characters server-side. The search term is never interpolated into SQL — it uses a parameterised `$N` placeholder.
 
 ### Test payment simulator
 
@@ -50,7 +72,6 @@ Test payment orders and revenue are clearly distinguished by the `isTestMode` fl
 |---|---|---|---|
 | `GET` | `/api/checkout/status/:token` | None | Payment status, order items, and `isTestMode` flag |
 | `POST` | `/api/checkout/test-confirm` | None (CSRF required) | Simulate a successful payment (test mode only) |
-
 ### Security properties
 
 - Totals are always calculated server-side. The frontend cannot submit a price.

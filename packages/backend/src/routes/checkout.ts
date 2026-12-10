@@ -725,6 +725,10 @@ storefrontRouter.get('/:storeSlug/products', async (req: Request, res: Response)
   const page = Number.isFinite(pageRaw) && pageRaw >= 1 ? pageRaw : 1;
   const pageSize = Number.isFinite(pageSizeRaw) && pageSizeRaw >= 1 ? Math.min(pageSizeRaw, 50) : 20;
   const offset = (page - 1) * pageSize;
+  const rawSearch = req.query['search'];
+  const search = typeof rawSearch === 'string' && rawSearch.trim().length > 0 && rawSearch.trim().length <= 200
+    ? rawSearch.trim()
+    : null;
 
   try {
     const store = await getStoreBySlug(storeSlug);
@@ -733,23 +737,43 @@ storefrontRouter.get('/:storeSlug/products', async (req: Request, res: Response)
       return res.status(404).json(body);
     }
 
-    const countResult = await query<{ total: string }>(
-      "SELECT COUNT(*) AS total FROM products WHERE store_id = $1 AND status = 'active'",
-      [store.id],
-    );
+    const countResult = search
+      ? await query<{ total: string }>(
+          `SELECT COUNT(*) AS total FROM products
+           WHERE store_id = $1 AND status = 'active'
+             AND (name ILIKE $2 OR description ILIKE $2)`,
+          [store.id, `%${search}%`],
+        )
+      : await query<{ total: string }>(
+          "SELECT COUNT(*) AS total FROM products WHERE store_id = $1 AND status = 'active'",
+          [store.id],
+        );
     const total = parseInt(countResult.rows[0]?.total ?? '0', 10);
 
-    const productsResult = await query<{
-      id: string; name: string; description: string; updated_at: string;
-      price_cents: number; currency: string; image_url: string | null; stock_quantity: number;
-    }>(
-      `SELECT id, name, description, price_cents, currency, image_url, stock_quantity, updated_at
-       FROM products
-       WHERE store_id = $1 AND status = 'active'
-       ORDER BY name ASC
-       LIMIT $2 OFFSET $3`,
-      [store.id, pageSize, offset],
-    );
+    const productsResult = search
+      ? await query<{
+          id: string; name: string; description: string; updated_at: string;
+          price_cents: number; currency: string; image_url: string | null; stock_quantity: number;
+        }>(
+          `SELECT id, name, description, price_cents, currency, image_url, stock_quantity, updated_at
+           FROM products
+           WHERE store_id = $1 AND status = 'active'
+             AND (name ILIKE $2 OR description ILIKE $2)
+           ORDER BY name ASC
+           LIMIT $3 OFFSET $4`,
+          [store.id, `%${search}%`, pageSize, offset],
+        )
+      : await query<{
+          id: string; name: string; description: string; updated_at: string;
+          price_cents: number; currency: string; image_url: string | null; stock_quantity: number;
+        }>(
+          `SELECT id, name, description, price_cents, currency, image_url, stock_quantity, updated_at
+           FROM products
+           WHERE store_id = $1 AND status = 'active'
+           ORDER BY name ASC
+           LIMIT $2 OFFSET $3`,
+          [store.id, pageSize, offset],
+        );
 
     const products = productsResult.rows.map((p) => ({
       id: p.id,

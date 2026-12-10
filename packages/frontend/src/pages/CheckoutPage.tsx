@@ -157,7 +157,7 @@ export function CheckoutPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                Customers can scan the QR or visit this URL directly. They choose to pay an amount or browse your products.
+                Customers can scan the QR or visit this URL directly. Products load immediately — no intermediate page or mode selection required.
               </p>
             </div>
           </>
@@ -250,22 +250,22 @@ const HOW_IT_WORKS = [
   {
     step: '1',
     title: 'Customer scans or visits your checkout URL',
-    description: 'They see your merchant name and choose to pay an amount or browse your products.',
+    description: "They land directly on your storefront — products are visible immediately. No intermediate page or mode selection.",
   },
   {
     step: '2',
-    title: 'Order is created server-side',
-    description: 'Amounts and product prices are validated on the backend. The customer never controls the total.',
+    title: 'Customer shops and adds items to cart',
+    description: 'Products can be searched, browsed, and added to cart without creating an account or clicking any extra links.',
   },
   {
     step: '3',
-    title: 'Payment via Paystack',
-    description: "A payment request is created. The customer pays via Paystack's hosted checkout.",
+    title: 'Customer proceeds to payment',
+    description: 'Clicking "Proceed to Payment" creates the order on the backend. Prices and totals are calculated server-side — the customer never controls the amount.',
   },
   {
     step: '4',
-    title: 'Webhook confirms payment',
-    description: 'Once Paystack confirms, the order is marked confirmed and inventory is updated.',
+    title: 'Payment confirmed in-page',
+    description: "The payment screen appears inline. In test mode a Confirm Test Payment button is shown. In live mode, Paystack's checkout is used. Status is confirmed by webhook only.",
   },
 ];
 

@@ -358,10 +358,11 @@ export const api = {
   storefront: {
     getStore: (storeSlug: string) =>
       apiFetch<StorefrontInfo>(`/api/storefront/${encodeURIComponent(storeSlug)}`),
-    getProducts: (storeSlug: string, params: { page?: number; pageSize?: number } = {}) => {
+    getProducts: (storeSlug: string, params: { page?: number; pageSize?: number; search?: string } = {}) => {
       const q = new URLSearchParams();
       if (params.page) q.set('page', String(params.page));
       if (params.pageSize) q.set('pageSize', String(params.pageSize));
+      if (params.search) q.set('search', params.search);
       const qs = q.toString();
       return apiFetch<{
         store: StorefrontInfo;
