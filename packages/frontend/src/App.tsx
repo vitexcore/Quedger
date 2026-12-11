@@ -22,6 +22,7 @@ import { NotFoundPage } from './pages/NotFoundPage.tsx';
 import { StorefrontPage } from './pages/StorefrontPage.tsx';
 import { CheckoutFormPage } from './pages/CheckoutFormPage.tsx';
 import { PaymentPage } from './pages/PaymentPage.tsx';
+import { PaymentConfirmPage } from './pages/PaymentConfirmPage.tsx';
 import { CookieNotice } from './components/ui/CookieNotice.tsx';
 
 function AuthenticatedApp() {
@@ -70,6 +71,9 @@ export default function App() {
 
         {/** Payment status / QR code page */}
         <Route path="/payment/:token" element={<PaymentPage />} />
+
+        {/** Dedicated mobile payment confirmation page — QR destination for second-device confirmation */}
+        <Route path="/confirm/:token" element={<PaymentConfirmPage />} />
 
         {/** Paystack callback redirect — handled here too */}
         <Route path="/payment/callback" element={<PaymentPage />} />

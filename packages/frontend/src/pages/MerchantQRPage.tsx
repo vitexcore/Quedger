@@ -847,7 +847,7 @@ function PaymentScreen({ paymentToken, onConfirmed, onStartOver }: PaymentScreen
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startTimeRef = useRef(Date.now());
 
-  const paymentUrl = `${window.location.origin}/payment/${paymentToken}`;
+  const paymentUrl = `${window.location.origin}/confirm/${paymentToken}`;
 
   const fetchStatus = useCallback(async () => {
     const res = await api.checkout.getPaymentStatus(paymentToken);
@@ -1000,17 +1000,17 @@ function PaymentScreen({ paymentToken, onConfirmed, onStartOver }: PaymentScreen
           {/* QR code pointing to this payment (for second-device scanning) */}
           <div className="flex flex-col items-center gap-2">
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300 text-center">
-              Scan to open this payment on another device
+              Scan to confirm payment on another device
             </p>
             <div
               className="rounded-xl border-2 border-border dark:border-slate-600 p-3 bg-white"
               role="img"
-              aria-label="Payment QR code — scan to open on another device"
+              aria-label="Payment confirmation QR code — scan with a second device to confirm"
             >
               <QRCodeSVG value={paymentUrl} size={176} level="M" includeMargin={false} />
             </div>
             <p className="text-xs text-slate-400 dark:text-slate-500 text-center max-w-xs">
-              The other device will also show a Confirm Test Payment button when test mode is active.
+              Scan with a phone to open the dedicated payment confirmation screen.
             </p>
           </div>
 

@@ -44,7 +44,7 @@ export function PaymentPage() {
   const [testConfirmError, setTestConfirmError] = useState<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startTimeRef = useRef(Date.now());
-  const paymentUrl = `${window.location.origin}/payment/${token ?? ''}`;
+  const paymentUrl = `${window.location.origin}/confirm/${token ?? ''}`;
 
   const fetchStatus = useCallback(async () => {
     if (!token) return;
@@ -252,12 +252,12 @@ export function PaymentPage() {
 
                 {/* QR code */}
                 <div className="flex flex-col items-center gap-2">
-                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Scan to pay from another device</p>
-                  <div className="rounded-xl border-2 border-border dark:border-slate-600 p-3 bg-white" role="img" aria-label="Payment QR code — scan with another device">
+                  <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Scan to confirm payment on another device</p>
+                  <div className="rounded-xl border-2 border-border dark:border-slate-600 p-3 bg-white" role="img" aria-label="Payment confirmation QR code — scan with a second device">
                     <QRCodeSVG value={paymentUrl} size={192} level="M" includeMargin={false} />
                   </div>
                   <p className="text-xs text-slate-400 dark:text-slate-500 text-center max-w-xs">
-                    Scan with your phone camera to open this page on another device.
+                    Scan with a phone to open the dedicated payment confirmation screen.
                   </p>
                 </div>
 
