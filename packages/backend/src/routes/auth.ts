@@ -33,8 +33,10 @@ const authLimiter = rateLimit({
 
 const authSlowDown = slowDown({
   windowMs: 15 * 60 * 1000,
-  delayAfter: 5,
-  delayMs: (used) => Math.min((used - 5) * 250, 2_000),
+  // Allow 10 auth requests before progressive delays kick in.
+  // Raised from 5 to avoid slowing down normal dev/demo logins.
+  delayAfter: 10,
+  delayMs: (used) => Math.min((used - 10) * 300, 2_000),
   maxDelayMs: 2_000,
   skip: () => config.env === 'test',
 });
@@ -185,46 +187,17 @@ authRouter.post(
           }
         }
 
-        // settlement_status defaults to 'incomplete' after migration 0011.
-        // qr_checkout_id is generated here (migration 0013 makes it NOT NULL).
-        // The INSERT uses a DO UPDATE fallback: if qr_checkout_id column doesn't
-        // exist yet (migration 0013 pending), the INSERT still succeeds by omitting
-        // the column. After migration 0013 runs, the column is populated correctly.
+        // settlement_status defaults to 'incomplete' (migration 0011).
+        // qr_checkout_id column exists after migration 0013 — insert it directly.
+        // The old information_schema.columns introspection guard has been removed
+        // because migration 0013 is applied; querying information_schema on every
+        // registration added 10–50 ms of unnecessary overhead.
         const qrCheckoutId = crypto.randomBytes(16).toString('hex');
 
-        // Detect whether the qr_checkout_id column exists (cached after first check).
-        let storeInsertSql: string;
-        let storeInsertParams: unknown[];
-        try {
-          const colCheck = await client.query<{ exists: boolean }>(
-            `SELECT EXISTS (
-               SELECT 1 FROM information_schema.columns
-               WHERE table_name = 'stores' AND column_name = 'qr_checkout_id'
-             ) AS exists`,
-          );
-          const hasQrCol = colCheck.rows[0]?.exists ?? false;
-          if (hasQrCol) {
-            storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
-                              VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`;
-            storeInsertParams = [storeId, storeNameTrimmed, finalSlug, qrCheckoutId];
-          } else {
-            // Migration 0013 not yet applied — insert without qr_checkout_id column.
-            // The migration's DO $$ backfill block will populate this when it runs.
-            console.warn('[auth] stores.qr_checkout_id column missing — migration 0013 not applied. Register without QR column.');
-            storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code)
-                              VALUES ($1, $2, $3, NULL) RETURNING id, name, slug`;
-            storeInsertParams = [storeId, storeNameTrimmed, finalSlug];
-          }
-        } catch {
-          // Fall back to full insert; if it fails, the outer catch will handle it.
-          storeInsertSql = `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
-                            VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`;
-          storeInsertParams = [storeId, storeNameTrimmed, finalSlug, qrCheckoutId];
-        }
-
         const storeResult = await client.query<{ id: string; name: string; slug: string }>(
-          storeInsertSql,
-          storeInsertParams,
+          `INSERT INTO stores (id, name, slug, paystack_subaccount_code, qr_checkout_id)
+           VALUES ($1, $2, $3, NULL, $4) RETURNING id, name, slug`,
+          [storeId, storeNameTrimmed, finalSlug, qrCheckoutId],
         );
 
         store = storeResult.rows[0]!;
