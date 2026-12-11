@@ -431,9 +431,9 @@ function ShopScreen({ merchant, qrId, onOrderCreated }: ShopScreenProps) {
           />
         </aside>
 
-        {/* Mobile sticky cart bar */}
-        {itemCount > 0 && (
-          <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-border dark:border-slate-700 px-4 py-3 z-20 shadow-lg">
+        {/* Mobile sticky cart bar — always visible so users know where the cart is */}
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-800 border-t border-border dark:border-slate-700 px-4 py-3 z-20 shadow-lg">
+          {itemCount > 0 ? (
             <button
               type="button"
               onClick={() => setPhase('cart')}
@@ -445,8 +445,15 @@ function ShopScreen({ merchant, qrId, onOrderCreated }: ShopScreenProps) {
               </span>
               <span className="font-bold">{formatCurrency(displayTotalCents, currency)}</span>
             </button>
-          </div>
-        )}
+          ) : (
+            <div className="flex items-center justify-center gap-2 py-2 text-sm text-slate-400 dark:text-slate-500">
+              <CartIcon className="h-4 w-4" />
+              <span>Add items to your cart to proceed to payment</span>
+            </div>
+          )}
+        </div>
+        {/* Bottom padding so the sticky bar doesn't cover the last product card on mobile */}
+        <div className="lg:hidden h-20" aria-hidden="true" />
       </div>
     );
   }
