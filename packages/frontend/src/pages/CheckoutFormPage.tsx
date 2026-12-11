@@ -27,10 +27,10 @@ export function CheckoutFormPage() {
     if (customerName.trim().length > 200) {
       errors['customerName'] = 'Name must be at most 200 characters.';
     }
-    if (customerEmail.trim()) {
-      if (!/^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(customerEmail.trim())) {
-        errors['customerEmail'] = 'Please enter a valid email address.';
-      }
+    if (!customerEmail.trim()) {
+      errors['customerEmail'] = 'Email is required to process your payment.';
+    } else if (!/^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/.test(customerEmail.trim())) {
+      errors['customerEmail'] = 'Please enter a valid email address.';
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -166,7 +166,7 @@ export function CheckoutFormPage() {
 
         <section aria-label="Customer information" className="rounded-xl border border-border dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-border dark:border-slate-700">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Your Information <span className="text-slate-400 font-normal">(optional)</span></h2>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Your Information</h2>
           </div>
           <form onSubmit={handleSubmit} noValidate className="px-6 py-5 space-y-4">
             <div>
@@ -187,15 +187,17 @@ export function CheckoutFormPage() {
             </div>
 
             <div>
-              <label htmlFor="customerEmail" className="label">Email</label>
+              <label htmlFor="customerEmail" className="label">Email <span className="text-red-500 dark:text-red-400" aria-hidden="true">*</span></label>
               <input
                 id="customerEmail"
                 type="email"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 maxLength={254}
-                placeholder="your@email.com (optional)"
+                placeholder="your@email.com"
                 className="input"
+                required
+                aria-required="true"
                 aria-describedby={fieldErrors['customerEmail'] ? 'email-error' : undefined}
               />
               {fieldErrors['customerEmail'] && (

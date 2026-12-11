@@ -315,9 +315,14 @@ export function PaymentPage() {
                     </button>
                   )}
                   {initializationError && (
-                    <p className="text-xs text-red-600 dark:text-red-400 text-center" role="alert">
-                      {initializationError}
-                    </p>
+                    <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-3 py-2 space-y-1" role="alert">
+                      <p className="text-xs text-red-700 dark:text-red-300 text-center">{initializationError}</p>
+                      {paymentStatus.isTestMode && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+                          Use "Confirm Test Payment" above to simulate a successful payment instead.
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
 
