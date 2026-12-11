@@ -71,6 +71,7 @@ export function PaymentConfirmPage() {
       const code = (res as { code?: string }).code;
       if (
         code === 'NOT_FOUND' ||
+        code === 'NOT_AVAILABLE' ||
         code === 'PAYMENT_EXPIRED' ||
         code === 'PAYMENT_NOT_PAYABLE'
       ) {

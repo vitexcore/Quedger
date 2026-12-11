@@ -123,11 +123,12 @@ export const config = {
 
   // Test payment simulator.
   // When true, POST /api/checkout/test-confirm is available to simulate a
-  // successful payment server-side. Must be false in production. The backend
-  // determines this — the frontend never supplies or overrides this flag.
-  // Default: true in development/test, false in production.
+  // successful payment server-side. Controlled entirely by ENABLE_TEST_PAYMENT.
+  // The backend determines this — the frontend never supplies or overrides this flag.
+  // Default: true in development/test, false in production. Set ENABLE_TEST_PAYMENT=true
+  // in a Render/staging environment to allow simulated confirmations in that deployment.
   enableTestPayment: process.env['NODE_ENV'] === 'production'
-    ? false
+    ? optionalBool('ENABLE_TEST_PAYMENT', false)
     : optionalBool('ENABLE_TEST_PAYMENT', true),
 } as const;
 
