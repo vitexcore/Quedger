@@ -26,7 +26,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 
-type PageState = 'loading' | 'ready' | 'confirming' | 'done' | 'invalid';
+type PageState = 'loading' | 'ready' | 'confirming' | 'done' | 'invalid' | 'unavailable';
 
 export function PaymentConfirmPage() {
   const { token } = useParams<{ token: string }>();
@@ -67,11 +67,12 @@ export function PaymentConfirmPage() {
       setPageState('done');
     } else {
       // Surface error briefly then return to ready so the user can retry
-      // (e.g. a transient network error) — but keep invalid states as invalid.
+      // (e.g. a transient network error) — but keep terminal states as terminal.
       const code = (res as { code?: string }).code;
-      if (
+      if (code === 'NOT_AVAILABLE') {
+        setPageState('unavailable');
+      } else if (
         code === 'NOT_FOUND' ||
-        code === 'NOT_AVAILABLE' ||
         code === 'PAYMENT_EXPIRED' ||
         code === 'PAYMENT_NOT_PAYABLE'
       ) {
@@ -103,6 +104,20 @@ export function PaymentConfirmPage() {
           <span className="text-5xl" aria-hidden="true">✕</span>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             This QR code is invalid or has expired.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // ── Unavailable (live mode / test payment disabled) ───────────────────────
+  if (pageState === 'unavailable') {
+    return (
+      <main className="min-h-screen bg-white dark:bg-slate-900 flex items-center justify-center p-6">
+        <div className="text-center space-y-3">
+          <span className="text-5xl" aria-hidden="true">✕</span>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Test payment is not available for this transaction.
           </p>
         </div>
       </main>
