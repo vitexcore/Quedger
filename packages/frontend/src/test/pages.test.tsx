@@ -57,6 +57,9 @@ vi.mock('../lib/api.js', () => ({
       createManualOrder: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
       createCartOrder: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
     },
+    products: {
+      list: vi.fn().mockResolvedValue({ ok: false, code: 'NETWORK_ERROR', message: 'No server in test' }),
+    },
   },
 }));
 // Mock useAuth so DashboardPage and CheckoutPage can render without an AuthProvider
@@ -65,7 +68,11 @@ vi.mock('../lib/auth.js', () => ({
 }));
 
 function Wrapper({ children }: { children: React.ReactNode }) {
-  return <MemoryRouter>{children}</MemoryRouter>;
+  return (
+    <CartProvider>
+      <MemoryRouter>{children}</MemoryRouter>
+    </CartProvider>
+  );
 }
 
 describe('DashboardPage', () => {
@@ -96,9 +103,9 @@ describe('CheckoutPage', () => {
     expect(screen.getByRole('heading', { name: 'Checkout' })).toBeInTheDocument();
   });
 
-  it('shows the payment security disclaimer', () => {
+  it('shows the add-to-cart instruction text', () => {
     render(<CheckoutPage />, { wrapper: Wrapper });
-    expect(screen.getByText(/payment status is determined exclusively/i)).toBeInTheDocument();
+    expect(screen.getByText(/add products to the cart/i)).toBeInTheDocument();
   });
 });
 
@@ -138,7 +145,10 @@ describe('CheckoutFormPage order retry', () => {
     });
 
     renderCheckout();
-    const submit = await screen.findByRole('button', { name: /place order/i });
+    // Email is required; fill it before submitting
+    const emailInput = await screen.findByRole('textbox', { name: /email/i });
+    await user.type(emailInput, 'test@example.com');
+    const submit = screen.getByRole('button', { name: /place order/i });
     await user.click(submit);
     await screen.findByRole('alert');
     await user.click(submit);
