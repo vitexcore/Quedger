@@ -33,9 +33,10 @@ interface RecentOrderRow {
 }
 
 export async function getDashboardMetrics(storeId: string): Promise<DashboardMetrics> {
-  // In production, only count live-mode transactions to prevent test revenue
-  // from appearing in real business metrics.
-  const envFilter = config.env === 'production' ? "AND t.payment_env = 'live'" : '';
+  // Include test-mode transactions only when test payment is enabled (demo/staging).
+  // In a real production deployment with live payments only, exclude test transactions
+  // so simulated sales never appear in real business metrics.
+  const envFilter = config.enableTestPayment ? '' : "AND t.payment_env = 'live'";
 
   // Single aggregated query for metrics — join stores to pick up the default currency
   const metricsResult = await query<MetricsRow & { default_currency: string }>(

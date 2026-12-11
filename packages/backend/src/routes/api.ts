@@ -74,11 +74,11 @@ apiRouter.get('/dashboard', async (req: Request, res: Response) => {
 apiRouter.get('/analytics/sales', async (req: Request, res: Response) => {
   try {
     // env query parameter lets merchants filter by payment environment.
-    // Default: 'live' in production, 'all' in development/test.
+    // Default: 'all' when test payment is enabled (demo/staging), 'live' otherwise.
     const rawEnv = req.query['env'];
     const envFilter: 'live' | 'test' | 'all' =
       rawEnv === 'live' ? 'live' : rawEnv === 'test' ? 'test' : rawEnv === 'all' ? 'all'
-        : config.env === 'production' ? 'live' : 'all';
+        : config.enableTestPayment ? 'all' : 'live';
 
     const analytics = await getSalesAnalytics(req.user!.storeId!, {
       preset: req.query['preset'],

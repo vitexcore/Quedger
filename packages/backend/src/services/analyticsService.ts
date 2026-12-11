@@ -184,7 +184,7 @@ function mapProductRows(rows: ProductRow[]): SalesProductPerformance[] {
 export async function getSalesAnalytics(
   storeId: string,
   input: SalesAnalyticsQuery = {},
-  envFilter: 'live' | 'test' | 'all' = config.env === 'production' ? 'live' : 'all',
+  envFilter: 'live' | 'test' | 'all' = config.enableTestPayment ? 'all' : 'live',
 ): Promise<SalesAnalytics> {
   const timeZone = config.analyticsTimeZone;
   const range = resolveRange(input, timeZone);
